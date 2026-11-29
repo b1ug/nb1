@@ -1,6 +1,4 @@
-// Package buildmeta contains small linker-set release fields shared by the
-// native CLI, diagnostics and daemon HTTP API. It intentionally has no runtime
-// configuration or external dependencies so the standalone MCP build can use it.
+// Package buildmeta contains linker-set release fields for local build diagnostics.
 package buildmeta
 
 var (

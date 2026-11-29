@@ -7,6 +7,7 @@ Enumeration is metadata-only; no discovered device is selected or controlled.
 
 import argparse
 import ctypes
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -330,10 +331,18 @@ class Smoke:
         empty = discovery_is_empty(text, self.require_no_devices)
         self.check("metadata_discovery_guard", no_devices=empty, require_no_devices=self.require_no_devices,
                    raw_metadata_exported=False)
+        start_window = datetime.now(timezone.utc).replace(microsecond=0)
         daemon, origin = self.start(first, "daemon-first")
         status, health = request(origin, "GET", "/healthz")
         require(status == 200 and health == {"status": "ok", "api_version": "v1"}, "health contract mismatch")
         self.check("health", http_status=status)
+        status, root = request(origin, "GET", "/")
+        version = json.loads(self.cli(first, ["version", "--json"], "version").text("stdout"))["version"]
+        require(status == 200 and root.get("version") == version and version
+                and type(root.get("uptime_seconds")) is int and root["uptime_seconds"] >= 0,
+                "local welcome version or uptime differs from the runtime contract")
+        started_at = datetime.strptime(root["started_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        require(start_window <= started_at <= datetime.now(timezone.utc), "started_at is outside the daemon startup window")
         # Exercise the byte-verified embedded bundle in the built executable,
         # so checkout transformations cannot hide behind a successful build.
         for path, content_type in [("/demo/", "text/html"),
@@ -384,6 +393,12 @@ class Smoke:
                 "second daemon did not fail before announcing a listener")
         require(request(origin, "GET", "/healthz")[0] == 200, "port conflict disrupted the original daemon")
         self.check("duplicate_port_refused", original_daemon_healthy=True)
+        status, refreshed_root = request(origin, "GET", "/")
+        require(status == 200 and refreshed_root.get("started_at") == root["started_at"]
+                and refreshed_root.get("uptime_seconds", -1) >= root["uptime_seconds"],
+                "startup time or uptime changed incorrectly within one process")
+        self.check("root_version_and_uptime", version_matches_cli=True, started_at=root["started_at"],
+                   uptime_seconds=refreshed_root["uptime_seconds"])
         status, color = request(origin, "PUT", "/v1/colors/smoke-ok", {"color": "#13579b"})
         require(status == 200 and color == {"name": "smoke-ok", "color": "#13579b"}, "color save failed")
         status, pattern = request(origin, "PUT", "/v1/patterns/smoke-pattern",

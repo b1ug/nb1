@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/b1ug/nb1/internal/control"
 	"github.com/b1ug/nb1/internal/jsoninput"
@@ -49,17 +50,19 @@ type ErrorResponse struct {
 }
 
 type handler struct {
-	flashTickets flashTicketStore
-	service      control.Service
-	sequenceAPI  bool
-	routing      *sequenceRouting
-	library      *libraryv1.Store
-	patterns     PatternStore
-	patternPath  string
-	patternErr   error
-	patternsV2   PatternStoreV2
-	patternErrV2 error
-	localAPI     http.Handler
+	flashTickets   flashTicketStore
+	service        control.Service
+	serviceVersion string
+	startedAt      time.Time
+	sequenceAPI    bool
+	routing        *sequenceRouting
+	library        *libraryv1.Store
+	patterns       PatternStore
+	patternPath    string
+	patternErr     error
+	patternsV2     PatternStoreV2
+	patternErrV2   error
+	localAPI       http.Handler
 }
 
 func New(service control.Service, options ...Option) http.Handler {
@@ -81,7 +84,7 @@ func WithLocalProtection(protect func(http.Handler) http.Handler) Option {
 }
 
 func newHandler(service control.Service, options ...Option) *handler {
-	h := &handler{service: service}
+	h := &handler{service: service, serviceVersion: "development", startedAt: time.Now()}
 	for _, option := range options {
 		if option != nil {
 			option(h)

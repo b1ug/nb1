@@ -658,10 +658,16 @@ class ReleaseSuiteTests(unittest.TestCase):
         record = dict(version=version, source=SOURCE, title="nb1 " + version, tag_message="nb1 " + version + "\n",
                       origin=origin, notes="Reviewed\n", assets={"SHA256SUMS": dict(bytes=len(payload), sha256=SUITE.sha(payload))})
         digest = SUITE.sha(SUITE.json_bytes(record))
-        url = "https://example.invalid/draft"
+        draft_url = "https://github.com/b1ug/nb1/releases/tag/untagged-0123456789abcdef0123"
+        public_url = "https://github.com/b1ug/nb1/releases/tag/" + version
 
         def exercise(failure):
             events = []
+            asset = dict(id=8, name="SHA256SUMS", state="uploaded", size=len(payload),
+                         digest="sha256:" + SUITE.sha(payload))
+            draft = dict(id=7, tag_name=version, draft=True, prerelease=False, name=record["title"],
+                         body="edited" if failure == "notes" else record["notes"], html_url=draft_url,
+                         assets=[asset])
 
             def api(path, *args):
                 if path.startswith("git/ref/"):
@@ -675,23 +681,33 @@ class ReleaseSuiteTests(unittest.TestCase):
                 if args:
                     self.assertEqual(args, ("--method", "PATCH", "-F", "draft=false", "-f", "make_latest=true"))
                     events.append("public")
+                    draft.update(draft=False, html_url=public_url)
                     return {}
-                draft = "public" not in events
-                return dict(id=7, tag_name=version, draft=draft, prerelease=False, name=record["title"],
-                            body="edited" if failure == "notes" else record["notes"], html_url=url,
-                            assets=[dict(id=8, name="SHA256SUMS", state="uploaded", size=len(payload))])
+                events.append("snapshot")
+                return copy.deepcopy(draft)
 
             def create(argv, **kwargs):
                 self.assertEqual(argv[:3], ["gh", "release", "create"])
                 self.assertIn("--draft", argv)
                 self.assertIn("--verify-tag", argv)
                 self.assertEqual(argv[-1].read_bytes(), payload)
+                self.assertNotIn("--clobber", argv)
                 events.append("draft")
-                return url
+                return (public_url if failure == "wrong-url" else draft_url) + "\n"
 
             def download(path, limit):
                 self.assertEqual(path, "releases/assets/8")
                 events.append("read")
+                if failure == "changed-title":
+                    draft["name"] = "Edited"
+                elif failure == "changed-body":
+                    draft["body"] = "Edited"
+                elif failure == "changed-url":
+                    draft["html_url"] += "-other"
+                elif failure == "replaced-asset":
+                    asset["id"] = 9
+                elif failure == "changed-digest":
+                    asset["digest"] = "sha256:" + "0" * 64
                 return b"tampered" if failure == "bytes" else payload
 
             with tempfile.TemporaryDirectory() as temporary, patch.object(PROMOTE, "api", side_effect=api), \
@@ -708,12 +724,18 @@ class ReleaseSuiteTests(unittest.TestCase):
                     self.assertNotIn("public", events)
                     if failure in {"approval", "commit", "existing", "local"}:
                         self.assertFalse(events)
+                    elif failure in {"notes", "wrong-url"}:
+                        self.assertEqual(events, ["draft", "snapshot"])
+                    elif failure != "bytes":
+                        self.assertEqual(events, ["draft", "snapshot", "read", "snapshot"])
                 else:
                     result = PROMOTE.publish(directory, record, digest, tag_object)
                     self.assertEqual(result["release_id"], 7)
-                    self.assertEqual(events, ["draft", "read", "public", "read"])
+                    self.assertEqual(result["url"], public_url)
+                    self.assertEqual(events, ["draft", "snapshot", "read", "snapshot", "public", "snapshot", "read"])
 
-        for failure in ("approval", "existing", "commit", "local", "notes", "bytes", None):
+        for failure in ("approval", "existing", "commit", "local", "notes", "bytes", "wrong-url",
+                        "changed-title", "changed-body", "changed-url", "replaced-asset", "changed-digest", None):
             with self.subTest(failure=failure):
                 exercise(failure)
 

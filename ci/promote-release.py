@@ -124,22 +124,31 @@ def releases(version):
     return [int(value) for value in ids.splitlines()]
 
 
-def check_upload(record, release_id, draft):
+def release_snapshot(record, release_id, draft):
     value = api(f"releases/{release_id}")
     require(value["id"] == release_id and value["tag_name"] == record["version"]
             and value["draft"] is draft and value["prerelease"] is False
             and value["name"] == record["title"] and value["body"] == record["notes"],
             "release metadata differs")
     remaining = dict(record["assets"])
+    assets = {}
     for asset in value["assets"]:
         expected = remaining.pop(asset["name"], None)
         require(expected and asset["state"] == "uploaded" and asset["size"] == expected["bytes"],
                 "uploaded inventory differs")
-        data = download(f"releases/assets/{asset['id']}", expected["bytes"])
+        digest = asset.get("digest")
+        require(digest is None or digest == "sha256:" + expected["sha256"], "uploaded digest differs")
+        assets[asset["name"]] = (asset["id"], digest)
+    require(not remaining, "release assets missing")
+    return value["html_url"], assets
+
+
+def check_uploaded_bytes(record, assets):
+    for name, (asset_id, _) in assets.items():
+        expected = record["assets"][name]
+        data = download(f"releases/assets/{asset_id}", expected["bytes"])
         require(len(data) == expected["bytes"] and BASE.sha(data) == expected["sha256"],
                 "uploaded bytes differ")
-    require(not remaining, "release assets missing")
-    return value["html_url"]
 
 
 def publish(directory, record, approved, tag_object):
@@ -161,13 +170,19 @@ def publish(directory, record, approved, tag_object):
     ids = releases(version)
     require(len(ids) == 1, "cannot identify a single new draft")
     release_id = ids[0]
-    require(check_upload(record, release_id, True) == draft_url.strip(), "unexpected draft URL")
+    url, assets = release_snapshot(record, release_id, True)
+    require(url == draft_url.strip(), "unexpected draft URL")
+    check_uploaded_bytes(record, assets)
     require(releases(version) == [release_id], "draft identity changed")
     require(provenance(origin["run_id"], record["source"]) == origin, "preparation run changed")
     check_tag(record, tag_object)
+    # Asset downloads can take minutes. Recheck the same draft and immutable
+    # asset IDs after all other requests, immediately before changing visibility.
+    require(release_snapshot(record, release_id, True) == (url, assets), "draft changed during verification")
     api(f"releases/{release_id}", "--method", "PATCH", "-F", "draft=false", "-f", "make_latest=true")
     check_tag(record, tag_object)
-    url = check_upload(record, release_id, False)
+    url, assets = release_snapshot(record, release_id, False)
+    check_uploaded_bytes(record, assets)
     require(api("releases/latest")["id"] == release_id, "unexpected latest release")
     return {"url": url, "release_id": release_id, "tag_object": tag_object, "review_sha256": approved}
 

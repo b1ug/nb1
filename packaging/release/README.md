@@ -47,7 +47,7 @@ Supply the approved values as `VERSION` and `SOURCE`. Use an untagged master
 commit with this workflow and its reviewed source dependencies available.
 
 ```sh
-gh workflow run release.yml --repo b1ug/nb1 --ref master \\
+gh workflow run release.yml --repo b1ug/nb1 --ref master \
   -f version="$VERSION" -f prepare_source="$SOURCE"
 ```
 
@@ -65,7 +65,7 @@ and authenticated GitHub CLI. Set `RUN_ID` to the successful preparation run
 and `REVIEW_FILE` to a new path **outside** the checkout.
 
 ```sh
-python3 -B ci/promote-release.py review --version "$VERSION" \\
+python3 -B ci/promote-release.py review --version "$VERSION" \
   --source "$SOURCE" --run-id "$RUN_ID" > "$REVIEW_FILE"
 ```
 
@@ -90,16 +90,19 @@ Set `APPROVED_SHA256` from the independent approval record. Run locally
 from the same clean source. The command has no build or tag creation step.
 
 ```sh
-python3 -B ci/promote-release.py publish --version "$VERSION" \\
-  --source "$SOURCE" --run-id "$RUN_ID" --tag-object "$TAG_OBJECT" \\
+python3 -B ci/promote-release.py publish --version "$VERSION" \
+  --source "$SOURCE" --run-id "$RUN_ID" --tag-object "$TAG_OBJECT" \
   --approved-sha256 "$APPROVED_SHA256"
 ```
 
 The command downloads and verifies the same artifact, compares the entire
 review digest, checks the annotated tag and rejects existing releases and
-drafts. It uploads the exact eight files to a new draft. It checks the
-draft metadata and downloads every asset before publishing by release ID,
-then reads back the public release, latest status, tag and files.
+drafts. It uploads the exact eight files to a new draft, checks the draft
+URL and downloads every asset. Immediately before publishing by release
+ID, it checks the draft metadata and asset identities again. Keep other
+editors out of the draft during this process because GitHub handles each
+request separately. The command then reads back the public release, latest
+status, tag and files.
 If a step fails, inspect the remote state before any further action.
 A failure can leave a draft or occur after publication. Never overwrite a
 release or regenerate files to match an old approval. Any changed input

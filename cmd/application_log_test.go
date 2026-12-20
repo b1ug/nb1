@@ -204,6 +204,56 @@ func TestApplicationLoggerEncodesOnlyVisibleConsoleFieldsWithoutFile(t *testing.
 	}
 }
 
+func TestApplicationLoggerEncodesOncePerVisibleSinkWithFile(t *testing.T) {
+	directory, child := applicationLogProcessDirectory(t)
+	if !child {
+		return
+	}
+	t.Setenv("NO_COLOR", "1")
+	for _, discard := range []bool{false, true} {
+		t.Run(fmt.Sprintf("discard=%t", discard), func(t *testing.T) {
+			var console bytes.Buffer
+			var output io.Writer = &console
+			want := 2
+			if discard {
+				output = io.Discard
+				want = 1
+			}
+			path := filepath.Join(directory, fmt.Sprintf("fields-%t.jsonl", discard))
+			logger, err := newApplicationLogger(output, path, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			field := func(key string, calls *int) zap.Field {
+				return zap.Object(key, zapcore.ObjectMarshalerFunc(func(enc zapcore.ObjectEncoder) error {
+					(*calls)++
+					enc.AddInt("reading", *calls)
+					return nil
+				}))
+			}
+			var contextCalls, recordCalls int
+			lg := logger.Desugar().With(field("context", &contextCalls))
+			lg.Debug("filtered", field("device", &recordCalls))
+			logger.SetLevel(zapcore.DebugLevel)
+			lg.Debug("observed", field("device", &recordCalls))
+			if contextCalls != want || recordCalls != want {
+				t.Fatalf("context encoded %d times, record encoded %d times, want %d each", contextCalls, recordCalls, want)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var entry struct{ Context, Device struct{ Reading int } }
+			if err := json.Unmarshal(data, &entry); err != nil || entry.Context.Reading != 1 || entry.Device.Reading != 1 {
+				t.Fatalf("file did not receive first values: %s %v", data, err)
+			}
+			if !discard && (strings.Count(console.String(), "reading:2") != 2 || strings.Contains(console.String(), "filtered")) {
+				t.Fatalf("unexpected console output %q", console.String())
+			}
+		})
+	}
+}
+
 func TestApplicationLoggerInternalWriteErrorsUseCharm(t *testing.T) {
 	for _, policy := range []string{"plain", "force", "NO_COLOR overrides force"} {
 		t.Run(policy, func(t *testing.T) {
@@ -287,7 +337,7 @@ func TestApplicationLoggerBrokenDiagnosticOutputDoesNotRecurseOrAbort(t *testing
 	}
 }
 
-// hlog owns a private lumberjack file writer without a Close API. Keep real
+// The logger exposes no Close method for its lumberjack writer. Keep real
 // file tests in a child process so process exit closes that writer on every OS.
 // The parent owns the directory and verifies it can remove all files after Wait.
 func applicationLogProcessDirectory(t *testing.T) (string, bool) {
@@ -504,7 +554,7 @@ func TestApplicationLoggerPreservesFileJSONAndLevelBehavior(t *testing.T) {
 			if err := logger.SetLevelString("debug"); err != nil {
 				t.Fatal(err)
 			}
-			logger.Debugw("device inspected", "serial", "lamp-a", "channel", 2)
+			logger.Debugw("device inspected", "serial", "lamp-a", "channel", 2, "elapsed", 1250*time.Millisecond)
 			logger.Desugar().Named("device").WithOptions(zap.AddStacktrace(zapcore.ErrorLevel)).Error("read failed", zap.Error(errors.New("offline")))
 			if err := logger.SetLevelString("warn"); err != nil {
 				t.Fatal(err)
@@ -534,6 +584,13 @@ func TestApplicationLoggerPreservesFileJSONAndLevelBehavior(t *testing.T) {
 				}
 				if record["pid"] != float64(os.Getpid()) || !strings.Contains(record["caller"].(string), "application_log_test.go:") {
 					t.Fatalf("file PID/caller differs: %s", line)
+				}
+				stamp, _ := record["time"].(string)
+				if _, err := time.Parse("2006-01-02T15:04:05.000Z0700", stamp); err != nil {
+					t.Fatalf("file timestamp differs: %s", line)
+				}
+				if record["msg"] == "device inspected" && record["elapsed"] != "1.25s" {
+					t.Fatalf("file duration differs: %s", line)
 				}
 				if record["msg"] == "read failed" && (record["stacktrace"] == nil || record["error"] != "offline" || record["logger"] != "device") {
 					t.Fatalf("file error/name/stacktrace lost: %s", line)

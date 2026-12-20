@@ -385,6 +385,10 @@ class Smoke:
                                   {"mode": "permit", "duration_ms": 60000})
         require(status == 400 and invalid.get("error", {}).get("code") == "invalid_request",
                 "a device-specific query was accepted on a daemon-wide override")
+        scoped = self.cli(first, ["--device", ABSENT_SERIAL, "playback", "--endpoint", origin,
+                                  "override", "permit", "--for", "1m"], "scoped-permit", expect_success=False)
+        require(not scoped.text("stdout") and "--device" in scoped.text("stderr"),
+                "CLI did not reject the device selector locally")
         status, refusal = request(origin, "POST", "/v1/jobs", {"id": "smoke-suppressed", **action})
         require(status == 423 and refusal.get("error", {}).get("code") == "playback_suppressed",
                 "suppression did not survive the malformed permit request")
@@ -393,7 +397,7 @@ class Smoke:
         status, missing = request(origin, "GET", "/v1/jobs/smoke-suppressed")
         require(status == 404 and missing.get("error", {}).get("code") == "not_found",
                 "suppressed Job was retained")
-        self.check("playback_suppression", malformed_permit=400, refused=423, retained=False)
+        self.check("playback_suppression", malformed_permit=400, scoped_cli_rejected=True, refused=423, retained=False)
         status, rejection = request(origin, "POST", "/v1/jobs", {"id": "smoke-offline-job", "serial": ABSENT_SERIAL,
                                                                "action": {"kind": "set", "color": "red"}})
         require(status == 503 and rejection.get("error", {}).get("code") == "unavailable", "offline execution was not refused")

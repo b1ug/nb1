@@ -17,9 +17,10 @@ import (
 	"github.com/muesli/termenv"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+	"gopkg.in/natefinch/lumberjack.v2"
 )
 
-// newApplicationLogger keeps the established JSON file core and legacy logger
+// newApplicationLogger keeps the established JSON log format and legacy logger
 // setters. Only the application's human stderr destination uses Charm Log.
 func newApplicationLogger(output io.Writer, file string, debug bool) (*hlog.Logger, error) {
 	file, err := prepareApplicationLogFile(file)
@@ -39,19 +40,11 @@ func newApplicationLogger(output io.Writer, file string, debug bool) (*hlog.Logg
 	options := []hlog.Option{
 		hlog.WithNormalLogOutput(io.Discard),
 		hlog.WithErrorLogOutput(io.Discard),
-		hlog.WithOutputFile(file),
-		hlog.WithOutputFileLogFormat(hlog.LogFormatJSON),
-		hlog.WithOutputFileMaxSizeInMB(10),
-		hlog.WithOutputFileRetainNum(0),
 		hlog.WithZapOptions(
-			// Operational PID belongs in the file schema. Add it before the
-			// human core so the normal console remains concise.
-			zap.Fields(pid),
-			zap.WrapCore(func(fileCore zapcore.Core) zapcore.Core {
-				// hlog always installs its own console encoders, even for
-				// io.Discard. Keep their dynamic level, but without a file
-				// don't marshal fields a second time for an invisible sink.
-				console.enabled = fileCore
+			zap.WrapCore(func(levels zapcore.Core) zapcore.Core {
+				// hlog always builds console encoders, even for io.Discard.
+				// Use their dynamic level without sending records through them.
+				console.enabled = levels
 				var human zapcore.Core = console
 				if debug {
 					human = console.With([]zapcore.Field{pid})
@@ -59,6 +52,7 @@ func newApplicationLogger(output io.Writer, file string, debug bool) (*hlog.Logg
 				if file == "" {
 					return human
 				}
+				fileCore := newApplicationFileCore(file, levels).With([]zapcore.Field{pid})
 				return zapcore.NewTee(fileCore, human)
 			}),
 			zap.ErrorOutput(zapcore.AddSync(&charmDiagnosticOutput{core: &diagnostics})),
@@ -68,6 +62,16 @@ func newApplicationLogger(output io.Writer, file string, debug bool) (*hlog.Logg
 		options = append(options, hlog.WithDevelopmentMode(), hlog.WithLevel(zapcore.DebugLevel))
 	}
 	return hlog.NewLogger(options...), nil
+}
+
+// Match the existing hlog JSON schema and keep compressed backups indefinitely.
+func newApplicationFileCore(filename string, levels zapcore.LevelEnabler) zapcore.Core {
+	config := zap.NewProductionEncoderConfig()
+	config.TimeKey = "time"
+	config.EncodeTime = zapcore.ISO8601TimeEncoder
+	config.EncodeDuration = zapcore.StringDurationEncoder
+	writer := &lumberjack.Logger{Filename: filename, MaxSize: 10, MaxBackups: 0, Compress: true}
+	return zapcore.NewCore(zapcore.NewJSONEncoder(config), zapcore.AddSync(writer), levels)
 }
 
 type charmDiagnosticOutput struct {
@@ -91,7 +95,7 @@ func prepareApplicationLogFile(name string) (string, error) {
 	if name == "" {
 		return "", nil
 	}
-	// Inspect exactly the path hlog will use, including its established cleanup.
+	// Preserve the path normalization used by the original hlog file sink.
 	filename := filepath.Clean(strings.TrimSpace(name))
 	info, err := os.Lstat(filename)
 	var file *os.File

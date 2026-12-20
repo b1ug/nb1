@@ -17,7 +17,7 @@ GOWORK=off go build -o nb1 .
 
 Stdout carries MCP protocol messages and stderr carries diagnostics. The endpoint defaults to `http://127.0.0.1:5885`. For a daemon on the v0.1.2 default port, pass `--endpoint http://127.0.0.1:8931`. When the daemon sets `server.local_token_file`, pass `--token-file PATH`.
 
-The implementation uses the official `github.com/modelcontextprotocol/go-sdk v1.8.0`. Both stdio and HTTPS report the main executable’s version during initialization. Source consumers of the previous `nb1-mcp` name can build the compatibility launcher in this directory from a complete checkout. Historical downloads are available with the [v0.1.2 release](https://github.com/b1ug/nb1/releases/tag/v0.1.2).
+The implementation uses the official `github.com/modelcontextprotocol/go-sdk v1.8.0`. Both stdio and HTTPS report the main executable’s version during initialization. Source consumers of the previous `nb1-mcp` name can build the compatibility launcher in this directory from a complete checkout. With Go VCS metadata enabled, both launchers report the same candidate revision for the same clean checkout. Historical downloads are available with the [v0.1.2 release](https://github.com/b1ug/nb1/releases/tag/v0.1.2).
 
 ## Tools
 

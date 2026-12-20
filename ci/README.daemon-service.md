@@ -11,7 +11,8 @@ executable, not a mock HTTP server. Its separate evidence artifact records:
 - An explicitly absent configured device, HTTP health, matching CLI and daemon
   build identity, pure preview, rejected offline execution, and the embedded Web assets and policy.
 - A legacy profile that defaults to allowed playback, a temporary suppression
-  that survives an invalid permit request, and no retained Job after clearing it.
+  that survives device-scoped permit attempts over HTTP and the CLI, and no
+  retained Job after clearing it.
 - A refused conflicting listener and foreign Origin, with the original daemon
   still healthy.
 - Color and frozen Pattern persistence after process restart from another

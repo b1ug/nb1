@@ -7,9 +7,9 @@ import (
 )
 
 // Release builds set this through -ldflags "-X main.buildVersion=vX.Y.Z".
-// An ordinary source build must not claim to be a tagged release.
-var buildVersion = "dev"
+// Leave it empty in source builds to use the same revision label as nb1 mcp.
+var buildVersion string
 
 func main() {
-	os.Exit(mcpserver.RunStdioCommand("nb1-mcp", os.Args[1:], buildVersion, os.Stderr))
+	os.Exit(mcpserver.RunStdioCommand("nb1-mcp", os.Args[1:], mcpserver.Version(buildVersion), os.Stderr))
 }

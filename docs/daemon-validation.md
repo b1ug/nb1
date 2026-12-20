@@ -20,6 +20,11 @@ selected devices before choosing foreground or managed service operation.
 [Candidate installation](candidate-install.md) describes matching CLI, MCP and
 Skill archives, service setup, upgrades and rollback.
 
+`nb1 doctor` shares one three-second budget between the health and device
+requests. The client requires HTTP 200 and a complete JSON response of at most
+2 MiB per request. If a response stops after a valid JSON prefix, diagnostics
+report the failed step. A failed health check prevents the device request.
+
 ## Software verification
 
 The native CI workflow builds the CLI, runs software tests with the race detector,

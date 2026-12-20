@@ -117,15 +117,48 @@ type Health struct {
 	APIVersion string `json:"api_version"`
 }
 
-func (c *Client) Health(ctx context.Context) (out Health, err error) {
-	err = c.do(ctx, http.MethodGet, "/healthz", nil, &out)
-	return
+func (c *Client) Health(ctx context.Context) (Health, error) {
+	var out Health
+	if err := c.readSnapshot(ctx, "/healthz", &out); err != nil {
+		return Health{}, err
+	}
+	return out, nil
 }
 
-func (c *Client) Devices(ctx context.Context) (out []control.DeviceState, err error) {
-	err = c.do(ctx, http.MethodGet, "/v1/devices", nil, &out)
-	return
+func (c *Client) Devices(ctx context.Context) ([]control.DeviceState, error) {
+	var out []control.DeviceState
+	if err := c.readSnapshot(ctx, "/v1/devices", &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
+
+// Health and device discovery require a complete snapshot. A valid JSON prefix
+// can arrive before a timeout or truncated transfer. Keep additive v1 fields.
+func (c *Client) readSnapshot(ctx context.Context, path string, out any) error {
+	resp, err := c.send(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return &DecodeError{Status: resp.StatusCode, Err: fmt.Errorf("expected HTTP 200 for %s, got %d", path, resp.StatusCode)}
+	}
+	const limit = 2 << 20
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err == nil {
+		if len(data) > limit {
+			err = fmt.Errorf("daemon snapshot exceeds 2 MiB")
+		} else {
+			err = json.Unmarshal(data, out)
+		}
+	}
+	if err != nil {
+		return &DecodeError{Status: resp.StatusCode, Err: err}
+	}
+	return nil
+}
+
 func (c *Client) Device(ctx context.Context, serial string) (out control.DeviceState, err error) {
 	err = c.do(ctx, http.MethodGet, "/v1/devices/"+url.PathEscape(serial), nil, &out)
 	return
@@ -263,9 +296,8 @@ func (c *Client) doResponse(ctx context.Context, method, path string, input, out
 	return c.doResponseExpected(ctx, method, path, input, output, 0)
 }
 
-// expectedStatus opts the new read-only compiler routes into an exact status
-// and strict response contract. Existing request/Job response behavior remains.
-func (c *Client) doResponseExpected(ctx context.Context, method, path string, input, output interface{}, expectedStatus int) (http.Header, error) {
+// send handles the common request and daemon errors. On success the caller owns the body.
+func (c *Client) send(ctx context.Context, method, path string, input any) (*http.Response, error) {
 	var body io.Reader
 	if input != nil {
 		b, err := json.Marshal(input)
@@ -285,15 +317,26 @@ func (c *Client) doResponseExpected(ctx context.Context, method, path string, in
 	if err != nil {
 		return nil, fmt.Errorf("contact daemon: %w", err)
 	}
-	defer resp.Body.Close()
-	reader := io.LimitReader(resp.Body, 2<<20)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		defer resp.Body.Close()
+		reader := io.LimitReader(resp.Body, 2<<20)
 		var failure httpapi.ErrorResponse
 		if err := json.NewDecoder(reader).Decode(&failure); err != nil {
 			return nil, &Error{Status: resp.StatusCode, Code: "http_error", Message: resp.Status}
 		}
 		return nil, &Error{Status: resp.StatusCode, Code: failure.Error.Code, Message: failure.Error.Message}
 	}
+	return resp, nil
+}
+
+// expectedStatus opts the new read-only compiler routes into an exact status
+// and strict response contract. Existing request/Job response behavior remains.
+func (c *Client) doResponseExpected(ctx context.Context, method, path string, input, output interface{}, expectedStatus int) (http.Header, error) {
+	resp, err := c.send(ctx, method, path, input)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
 	if expectedStatus != 0 {
 		if resp.StatusCode != expectedStatus {
 			return nil, &Error{Status: resp.StatusCode, Code: "unexpected_status", Message: fmt.Sprintf("read-only compiler response requires HTTP %d", expectedStatus)}
@@ -303,7 +346,7 @@ func (c *Client) doResponseExpected(ctx context.Context, method, path string, in
 		}
 		return resp.Header, nil
 	}
-	if err := json.NewDecoder(reader).Decode(output); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(output); err != nil {
 		return nil, &DecodeError{Status: resp.StatusCode, Err: err}
 	}
 	return resp.Header, nil

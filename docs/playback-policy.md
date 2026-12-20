@@ -83,6 +83,8 @@ nb1 playback override clear
 nb1 playback requests --limit 20
 ```
 
+Playback commands apply to the entire daemon. They reject explicit `--device` and `-d` flags. Before changing or clearing an override, unset `NB1_DEVICE` if it is nonempty. A saved profile device does not narrow the override. Status and history remain available with `NB1_DEVICE` set. Supply `--for` once when setting an override. History accepts at most one decimal `--limit`.
+
 `suppress` blocks new playback regardless of the persistent mode. `permit` allows it regardless of that mode. A new override replaces the previous one. `clear` returns immediately to the persistent policy. Overrides expire automatically, last at most 720 hours, and disappear when the daemon restarts.
 
 ## HTTP and MCP

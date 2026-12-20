@@ -19,6 +19,7 @@ import (
 	"github.com/b1ug/nb1/internal/control"
 	"github.com/b1ug/nb1/internal/daemonclient"
 	"github.com/b1ug/nb1/internal/sequence"
+	"github.com/spf13/cobra"
 )
 
 const sequenceControlInput = `{"sequence":{"timing":"serial","steps":[{"targets":[{"led":0,"color":"#102030"}]}]}}`
@@ -58,7 +59,73 @@ func sequenceControlJSON(w http.ResponseWriter, status int, value interface{}) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
+func TestPlaybackRejectsAmbiguousScopeAndRepeatedFlagsBeforeHTTP(t *testing.T) {
+	t.Setenv("NB1_CONFIG", sequenceControlFile(t, "{}\n"))
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		http.Error(w, "unexpected request", http.StatusBadRequest)
+	}))
+	defer server.Close()
+	for _, tc := range []struct {
+		args string
+		env  string
+		want string
+	}{
+		{"--device 20000001 playback override permit --for 1m", "", "--device"},
+		{"playback override clear -d 20000001", "", "--device"},
+		{"playback override suppress --for 1m --device=", "", "--device"},
+		{"playback status --device 20000001", "", "--device"},
+		{"playback requests -d20000001", "", "--device"},
+		{"playback override permit --for 1m", "20000001", "NB1_DEVICE"},
+		{"playback override suppress --for 1m", "20000001", "NB1_DEVICE"},
+		{"playback override clear", "20000001", "NB1_DEVICE"},
+		{"playback override permit --for 1m --for 4h", "", "--for"},
+		{"playback override suppress --for=1m --for=1m", "", "--for"},
+		{"playback requests --limit 1 --limit 10", "", "--limit"},
+		{"playback requests --limit 0x10", "", "--limit"},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			t.Setenv("NB1_DEVICE", tc.env)
+			root := &cobra.Command{Use: "nb1", SilenceErrors: true, SilenceUsage: true}
+			root.PersistentFlags().StringP("device", "d", "", "")
+			root.AddCommand(newPlaybackCommand())
+			var output bytes.Buffer
+			root.SetOut(&output)
+			root.SetArgs(append(strings.Fields(tc.args), "--endpoint", server.URL))
+			err := root.Execute()
+			count := calls.Swap(0)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || output.Len() != 0 || count != 0 {
+				t.Fatalf("expected local rejection mentioning %s, got calls=%d output=%q err=%v", tc.want, count, output.String(), err)
+			}
+		})
+	}
+}
+
+func TestPlaybackHistoryUsesDecimalLimitAndDaemonScope(t *testing.T) {
+	t.Setenv("NB1_CONFIG", sequenceControlFile(t, "device: \"20000001\"\n"))
+	t.Setenv("NB1_DEVICE", "20000002")
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodGet || r.URL.RequestURI() != "/v1/playback/requests?limit=10" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		sequenceControlJSON(w, http.StatusOK, daemonclient.PlaybackRequests{Requests: []control.PlaybackRequest{}, Limit: 10})
+	}))
+	defer server.Close()
+	cmd := newPlaybackCommand()
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	var output bytes.Buffer
+	cmd.SetOut(&output)
+	cmd.SetArgs([]string{"--endpoint", server.URL, "requests", "--limit", "010"})
+	if err := cmd.Execute(); err != nil || calls.Load() != 1 || !json.Valid(output.Bytes()) {
+		t.Fatalf("calls=%d output=%q err=%v", calls.Load(), output.String(), err)
+	}
+}
+
 func TestPlaybackOverrideUncertaintyNeverRepeatsMutation(t *testing.T) {
+	t.Setenv("NB1_DEVICE", "")
 	t.Setenv("NB1_CONFIG", sequenceControlFile(t, "{}\n"))
 	for _, tc := range []struct {
 		name      string

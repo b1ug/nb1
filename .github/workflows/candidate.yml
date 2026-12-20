@@ -72,7 +72,9 @@ jobs:
         env:
           NB1_MCP_BINARY: ${{ runner.temp }}/nb1-candidate-build/nb1-mcp${{ matrix.extension }}
           NB1_MCP_EVIDENCE: ${{ runner.temp }}/nb1-mcp-acceptance.json
-        run: python3 -B ci/mcp-candidate-smoke.py --binary "$NB1_MCP_BINARY" --output "$NB1_MCP_EVIDENCE"
+        run: |
+          python3 -B ci/mcp-candidate-smoke.py --binary "$NB1_MCP_BINARY" \
+            --expected-version "candidate-${GITHUB_SHA:0:12}" --output "$NB1_MCP_EVIDENCE"
       - name: Check Formula help calls against the native Mac candidate without Homebrew
         if: runner.os == 'macOS'
         working-directory: packaging/homebrew

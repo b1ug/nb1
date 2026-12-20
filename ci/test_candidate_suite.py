@@ -368,6 +368,9 @@ class HostileArchiveTests(unittest.TestCase):
 RELEASE_SPEC = importlib.util.spec_from_file_location("release_suite", Path(__file__).with_name("release-suite.py"))
 RELEASE = importlib.util.module_from_spec(RELEASE_SPEC)
 RELEASE_SPEC.loader.exec_module(RELEASE)
+PROMOTE_SPEC = importlib.util.spec_from_file_location("promote_release", Path(__file__).with_name("promote-release.py"))
+PROMOTE = importlib.util.module_from_spec(PROMOTE_SPEC)
+PROMOTE_SPEC.loader.exec_module(PROMOTE)
 RELEASE_VERSION = "v0.1.3"
 
 
@@ -519,8 +522,8 @@ class ReleaseSuiteTests(unittest.TestCase):
             self.assertEqual(set(manifest["assets"]), expected)
             self.assertEqual({p.name for p in output.iterdir()}, expected | {"release.json", "SHA256SUMS"})
             self.assertTrue(RELEASE.verify_release(output, RELEASE_VERSION, SOURCE)["release"])
-            with self.assertRaisesRegex(ValueError, "rehearsal cannot publish"):
-                RELEASE.verify_release(output, RELEASE_VERSION, SOURCE, publish=True)
+            with self.assertRaisesRegex(ValueError, "only prepared builds"):
+                RELEASE.verify_release(output, RELEASE_VERSION, SOURCE, prepared=True)
             downloaded = root / "downloaded"
             import shutil
             shutil.copytree(output, downloaded)
@@ -528,19 +531,35 @@ class ReleaseSuiteTests(unittest.TestCase):
             (downloaded / "SHA256SUMS").write_bytes(b"wrong\n")
             with self.assertRaises(ValueError): RELEASE.verify_download(output, downloaded)
 
-    def test_tag_context_requires_official_version_tag_source_and_master(self):
+    def test_tag_push_cannot_build_or_publish(self):
+        with self.assertRaisesRegex(ValueError, "unsupported release event"):
+            RELEASE.context(Path("."), {"GITHUB_EVENT_NAME": "push", "GITHUB_REPOSITORY": "b1ug/nb1",
+                                        "GITHUB_REF": "refs/tags/" + RELEASE_VERSION})
+        workflow = (Path(__file__).resolve().parents[1] / RELEASE.WORKFLOW).read_text(encoding="utf-8")
+        for forbidden in ("push:", "contents: write", "gh release", "promote-release.py publish"):
+            self.assertNotIn(forbidden, workflow)
+
+    def test_preparation_requires_exact_official_source_and_unpublished_version(self):
+        env = {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": RELEASE.MASTER,
+               "INPUT_VERSION": RELEASE_VERSION, "INPUT_PREPARE_SOURCE": SOURCE, "GITHUB_SHA": SOURCE,
+               "GITHUB_WORKFLOW_SHA": SOURCE, "GITHUB_REPOSITORY": "b1ug/nb1", "GITHUB_RUN_ID": "18",
+               "GITHUB_RUN_ATTEMPT": "1", "GITHUB_WORKFLOW_REF": "b1ug/nb1/.github/workflows/release.yml@refs/heads/master"}
+
         def fake_git(_root, *args):
-            return "" if args[0] == "status" else SOURCE
-        env = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/tags/" + RELEASE_VERSION,
-               "GITHUB_REPOSITORY": "b1ug/nb1"}
-        with patch.object(RELEASE, "git", side_effect=fake_git), patch.object(RELEASE, "run") as process:
-            self.assertTrue(RELEASE.context(Path("."), env)["publication_eligible"])
-            self.assertIn("--is-ancestor", process.call_args.args[0])
-            for change in [{"GITHUB_REPOSITORY": "someone/fork"}, {"GITHUB_REF": "refs/heads/master"},
-                           {"GITHUB_REF": "refs/tags/v0.1.0\npublish=true"}]:
-                with self.subTest(change=change), self.assertRaises(ValueError):
-                    RELEASE.context(Path("."), {**env, **change})
-            with patch.object(RELEASE, "git", side_effect=lambda root, *args: "2" * 40 if args[1:2] == ("refs/tags/" + RELEASE_VERSION + "^{commit}",) else fake_git(root, *args)), self.assertRaises(ValueError):
+            return SOURCE if args[0] == "rev-parse" else ""
+
+        with patch.object(RELEASE, "git", side_effect=fake_git), patch.object(RELEASE, "notes_version", return_value=RELEASE_VERSION):
+            value = RELEASE.context(Path("."), env)
+            self.assertEqual(value["mode"], "prepared")
+            self.assertFalse(value["publication_eligible"])
+            for key, wrong in {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/heads/topic",
+                               "GITHUB_REPOSITORY": "someone/fork", "GITHUB_WORKFLOW_REF": "other",
+                               "GITHUB_WORKFLOW_SHA": "2" * 40, "GITHUB_SHA": "2" * 40,
+                               "INPUT_PREPARE_SOURCE": "3" * 40, "INPUT_VERSION": "v2.0.0",
+                               "GITHUB_RUN_ATTEMPT": "0", "GITHUB_RUN_ID": "18\npublish=true"}.items():
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    RELEASE.context(Path("."), {**env, key: wrong})
+            with patch.object(RELEASE, "git", side_effect=[SOURCE, "", "refs/tags/" + RELEASE_VERSION]), self.assertRaisesRegex(ValueError, "already exists"):
                 RELEASE.context(Path("."), env)
 
     def test_dispatch_and_pull_request_are_readonly_rehearsals(self):
@@ -549,6 +568,198 @@ class ReleaseSuiteTests(unittest.TestCase):
                 env = {"GITHUB_EVENT_NAME": event, "GITHUB_REF": "refs/heads/test", "INPUT_VERSION": RELEASE_VERSION, "INPUT_PUBLISH": "false"}
                 self.assertFalse(RELEASE.context(Path("."), env)["publication_eligible"])
                 with self.assertRaises(ValueError): RELEASE.context(Path("."), {**env, "INPUT_PUBLISH": "true"})
+
+    def test_prepared_suite_review_binds_run_notes_and_all_eight_original_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            platforms = root / "platforms"
+            platforms.mkdir()
+            for goos, arch in sorted(RELEASE.TARGETS):
+                parent = root / (goos + arch)
+                parent.mkdir()
+                fixture = ReleaseFixture(parent, goos, arch)
+                fixture.out = platforms / (goos + "-" + arch)
+                fixture.context.update(mode="prepared", ref=RELEASE.MASTER, run_id="18", run_attempt="2")
+                fixture.stage()
+            output = root / "release"
+            RELEASE.assemble(platforms, output, RELEASE_VERSION, SOURCE)
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, "w") as archive:
+                for asset in output.iterdir():
+                    archive.writestr(asset.name, asset.read_bytes())
+            origin = dict(run_id="18", run_attempt="2", artifact_id=30, zip_bytes=len(data.getvalue()),
+                          zip_digest="sha256:" + SUITE.sha(data.getvalue()))
+            (root / RELEASE.WORKFLOW).parent.mkdir(parents=True)
+            (root / RELEASE.WORKFLOW).write_bytes(b"workflow")
+            notes = root / "packaging/release/notes.md"
+            notes.parent.mkdir(parents=True)
+            notes.write_bytes(("# nb1 " + RELEASE_VERSION + " — Software\n").encode())
+
+            def review(name):
+                directory = root / name
+                directory.mkdir()
+                return PROMOTE.review(directory, RELEASE_VERSION, SOURCE, "18")
+
+            with patch.object(PROMOTE, "SUITE", RELEASE), patch.object(PROMOTE, "ROOT", root), \
+                    patch.object(RELEASE, "git", side_effect=lambda root, *args: "" if args[0] == "status" else SOURCE), \
+                    patch.object(PROMOTE, "api", return_value={"status": "identical"}), \
+                    patch.object(PROMOTE, "download", return_value=data.getvalue()), \
+                    patch.object(PROMOTE, "provenance", return_value=origin):
+                uploaded = {"id": 30, "expired": False, "size_in_bytes": origin["zip_bytes"],
+                            "digest": origin["zip_digest"]}
+                with patch.object(PROMOTE, "api", return_value=uploaded):
+                    self.assertEqual(PROMOTE.verify_upload("30", output, RELEASE_VERSION, SOURCE)["artifact_id"], 30)
+                    with self.assertRaisesRegex(ValueError, "unexpected uploaded artifact"):
+                        PROMOTE.verify_upload("31", output, RELEASE_VERSION, SOURCE)
+                record = review("reviewed")
+                self.assertEqual(record, review("repeat"))
+                RELEASE.verify_download(output, root / "reviewed")
+                self.assertEqual(len(record["assets"]), 8)
+                for asset in output.iterdir():
+                    self.assertEqual(record["assets"][asset.name]["sha256"], SUITE.sha(asset.read_bytes()))
+                self.assertEqual(record["notes"].encode(), notes.read_bytes())
+                origin["run_attempt"] = "3"
+                with self.assertRaisesRegex(ValueError, "different run"):
+                    review("wrong-attempt")
+                origin["zip_digest"] = "sha256:" + "0" * 64
+                with self.assertRaisesRegex(ValueError, "ZIP differs"):
+                    review("changed-zip")
+
+    def test_preparation_metadata_must_match_one_successful_official_run(self):
+        repo = {"full_name": "b1ug/nb1"}
+        run = dict(id=18, repository=repo, head_repository=repo, path=RELEASE.WORKFLOW, head_sha=SOURCE,
+                   head_branch="master", event="workflow_dispatch", status="completed", conclusion="success", run_attempt=2)
+        asset = dict(id=30, name="nb1-versioned-release-suite-2", expired=False, size_in_bytes=128,
+                     digest="sha256:" + "1" * 64, workflow_run=dict(id=18, head_sha=SOURCE))
+        for wrong in ({"conclusion": "cancelled"}, {"head_branch": "topic"}, {"head_sha": "2" * 40},
+                      {"path": "another.yml"}, {"head_repository": {"full_name": "someone/fork"}}, {"event": "push"}):
+            with self.subTest(wrong=wrong), patch.object(PROMOTE, "api", return_value={**run, **wrong}), self.assertRaises(ValueError):
+                PROMOTE.provenance("18", SOURCE)
+        for assets in ([], [asset, asset], [dict(asset, expired=True)], [dict(asset, name="old")],
+                       [dict(asset, digest=None)], [dict(asset, workflow_run={"id": 9})]):
+            with self.subTest(assets=assets), patch.object(PROMOTE, "api", side_effect=[
+                    run, dict(total_count=len(assets), artifacts=assets)]), self.assertRaises(ValueError):
+                PROMOTE.provenance("18", SOURCE)
+        with patch.object(PROMOTE, "api", side_effect=[run, dict(total_count=1, artifacts=[asset])]):
+            self.assertEqual(PROMOTE.provenance("18", SOURCE)["artifact_id"], 30)
+
+    def test_download_uses_the_media_type_for_each_github_endpoint(self):
+        def respond(argv, *, stdout, check, timeout):
+            self.assertTrue(check)
+            self.assertGreater(timeout, 0)
+            stdout.write(b"archive")
+
+        with patch.object(PROMOTE.subprocess, "run", side_effect=respond) as gh:
+            self.assertEqual(PROMOTE.download("actions/artifacts/30/zip", 7), b"archive")
+            self.assertEqual(gh.call_args.args[0][-1], "repos/b1ug/nb1/actions/artifacts/30/zip")
+            self.assertNotIn("Accept: application/octet-stream", gh.call_args.args[0])
+            self.assertEqual(PROMOTE.download("releases/assets/8", 7), b"archive")
+            self.assertEqual(gh.call_args.args[0][-3:], [
+                "repos/b1ug/nb1/releases/assets/8", "-H", "Accept: application/octet-stream"])
+            with self.assertRaisesRegex(ValueError, "size limit"):
+                PROMOTE.download("actions/artifacts/30/zip", 6)
+
+    def test_artifact_rejects_unsafe_or_duplicate_files_before_verifying_payloads(self):
+        for name in ("../release.json", "release.json", "unreviewed"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:
+                data = io.BytesIO()
+                with zipfile.ZipFile(data, "w") as archive, warnings.catch_warnings():
+                    warnings.simplefilter("ignore", UserWarning)
+                    archive.writestr("release.json", b"first")
+                    archive.writestr(name, b"second")
+                origin = dict(artifact_id=30, zip_bytes=len(data.getvalue()),
+                              zip_digest="sha256:" + SUITE.sha(data.getvalue()))
+                with patch.object(PROMOTE, "download", return_value=data.getvalue()), self.assertRaisesRegex(ValueError, "unexpected suite member"):
+                    PROMOTE.unpack(Path(temporary), origin, RELEASE_VERSION)
+
+    def test_approval_tag_draft_and_public_readbacks(self):
+        tag_object = "a" * 40
+        version = RELEASE_VERSION
+        origin = {"run_id": "18"}
+        payload = b"approved"
+        record = dict(version=version, source=SOURCE, title="nb1 " + version, tag_message="nb1 " + version + "\n",
+                      origin=origin, notes="Reviewed\n", assets={"SHA256SUMS": dict(bytes=len(payload), sha256=SUITE.sha(payload))})
+        digest = SUITE.sha(SUITE.json_bytes(record))
+        draft_url = "https://github.com/b1ug/nb1/releases/tag/untagged-0123456789abcdef0123"
+        public_url = "https://github.com/b1ug/nb1/releases/tag/" + version
+
+        def exercise(failure):
+            events = []
+            asset = dict(id=8, name="SHA256SUMS", state="uploaded", size=len(payload),
+                         digest="sha256:" + SUITE.sha(payload))
+            draft = dict(id=7, tag_name=version, draft=True, prerelease=False, name=record["title"],
+                         body="edited" if failure == "notes" else record["notes"], html_url=draft_url,
+                         assets=[asset])
+
+            def api(path, *args):
+                if path.startswith("git/ref/"):
+                    return dict(ref="refs/tags/" + version, object=dict(type="tag", sha=tag_object))
+                if path.startswith("git/tags/"):
+                    return dict(tag=version, sha=tag_object, message=record["tag_message"],
+                                object=dict(type="commit", sha="2" * 40 if failure == "commit" else SOURCE))
+                if path == "releases/latest":
+                    return {"id": 7}
+                self.assertEqual(path, "releases/7")
+                if args:
+                    self.assertEqual(args, ("--method", "PATCH", "-F", "draft=false", "-f", "make_latest=true"))
+                    events.append("public")
+                    draft.update(draft=False, html_url=public_url)
+                    return {}
+                events.append("snapshot")
+                return copy.deepcopy(draft)
+
+            def create(argv, **kwargs):
+                self.assertEqual(argv[:3], ["gh", "release", "create"])
+                self.assertIn("--draft", argv)
+                self.assertIn("--verify-tag", argv)
+                self.assertEqual(argv[-1].read_bytes(), payload)
+                self.assertNotIn("--clobber", argv)
+                events.append("draft")
+                return (public_url if failure == "wrong-url" else draft_url) + "\n"
+
+            def download(path, limit):
+                self.assertEqual(path, "releases/assets/8")
+                events.append("read")
+                if failure == "changed-title":
+                    draft["name"] = "Edited"
+                elif failure == "changed-body":
+                    draft["body"] = "Edited"
+                elif failure == "changed-url":
+                    draft["html_url"] += "-other"
+                elif failure == "replaced-asset":
+                    asset["id"] = 9
+                elif failure == "changed-digest":
+                    asset["digest"] = "sha256:" + "0" * 64
+                return b"tampered" if failure == "bytes" else payload
+
+            with tempfile.TemporaryDirectory() as temporary, patch.object(PROMOTE, "api", side_effect=api), \
+                    patch.object(PROMOTE, "download", side_effect=download), \
+                    patch.object(PROMOTE.SUITE, "run", side_effect=create), \
+                    patch.object(PROMOTE, "provenance", return_value=origin), \
+                    patch.object(PROMOTE, "releases", side_effect=[[7] if failure == "existing" else [], [7], [7]]):
+                directory = Path(temporary) / "suite"
+                directory.mkdir()
+                (directory / "SHA256SUMS").write_bytes(b"changed" if failure == "local" else payload)
+                if failure:
+                    with self.assertRaises(ValueError):
+                        PROMOTE.publish(directory, record, "0" * 64 if failure == "approval" else digest, tag_object)
+                    self.assertNotIn("public", events)
+                    if failure in {"approval", "commit", "existing", "local"}:
+                        self.assertFalse(events)
+                    elif failure in {"notes", "wrong-url"}:
+                        self.assertEqual(events, ["draft", "snapshot"])
+                    elif failure != "bytes":
+                        self.assertEqual(events, ["draft", "snapshot", "read", "snapshot"])
+                else:
+                    result = PROMOTE.publish(directory, record, digest, tag_object)
+                    self.assertEqual(result["release_id"], 7)
+                    self.assertEqual(result["url"], public_url)
+                    self.assertEqual(events, ["draft", "snapshot", "read", "snapshot", "public", "snapshot", "read"])
+
+        for failure in ("approval", "existing", "commit", "local", "notes", "bytes", "wrong-url",
+                        "changed-title", "changed-body", "changed-url", "replaced-asset", "changed-digest", None):
+            with self.subTest(failure=failure):
+                exercise(failure)
 
     def test_dev_wrong_source_cgo_toolchain_and_foundation_are_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:

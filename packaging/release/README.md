@@ -28,53 +28,85 @@ license notices in the normal module and archive records.
 The CLI already contains the complete Web bundle. There is no Node dependency,
 separate Web extraction, CDN fetch or post-install asset download.
 
-## Rehearse before tagging
+## Prepare and review a release
 
-Relevant packaging and MCP pull requests automatically run a read-only
-rehearsal. After the workflow has landed on the default branch, run a manual
-rehearsal of that exact source:
+The workflow has read-only repository permissions. Pull requests rehearse
+the version in the release notes heading. A manual run with just `version`
+also produces rehearsal packages. A tag push starts no release workflow on
+this source. Rehearsals and historical tag builds cannot be promoted.
+
+### 1. Approve the scope before preparing final files
+
+Review the version, full master commit, included changes, exclusions, test
+plan, known gaps, five targets, expected files, tag annotation, title and
+English notes. Obtain explicit approval for this preparation. The first
+line of `packaging/release/notes.md` must begin with `# nb1 vMAJOR.MINOR.PATCH`
+for the approved version. The title and one-line annotation are `nb1 $VERSION`.
+
+Supply the approved values as `VERSION` and `SOURCE`. Use an untagged master
+commit with this workflow and its reviewed source dependencies available.
 
 ```sh
-gh workflow run release.yml --ref master -f version=v0.1.3 -f publish=false
+gh workflow run release.yml --repo b1ug/nb1 --ref master \
+  -f version="$VERSION" -f prepare_source="$SOURCE"
 ```
 
-The tag workflow publishes the text from `packaging/release/notes.md`. For v0.1.3, check that each platform archive README and the tag notes identify port 5885 and that the notes explain how to keep an explicitly configured 8931.
+The official workflow checks the source and workflow commit in each native job.
+It inspects the extracted CLI and MCP, records native dependencies, checks
+the offline daemon and embedded Web, and verifies the five inner archives.
+The run ID and attempt are embedded in every prepared package. Assembly
+uses five matching platform artifacts from one attempt. If a new build is
+needed, use a complete run and review the new bytes. Retention is 14 days.
 
-Inspect the run, five native package jobs, assembly and attached evidence.
-Each platform records source and Web identity, actual Go build information,
-linked public modules and checksums, inspected native dependencies, and
-extracted-archive CLI/MCP smoke results. The separate no-device process check
-also checks the embedded HTTP assets and foreground daemon lifecycle.
+### 2. Approve the actual files before making any tag or release
 
-Go may omit `-ldflags` from `go version -m` when `-trimpath` is used. The release
-version is therefore also checked by executing the exact extracted CLI's
-`version --json` and that executable’s `mcp` subcommand with a real stdio `initialize` request. A version
-string in the manifest alone does not satisfy the native smoke gate.
+From a clean trusted checkout at that commit, use Go 1.27.4, Python 3
+and authenticated GitHub CLI. Set `RUN_ID` to the successful preparation run
+and `REVIEW_FILE` to a new path **outside** the checkout.
 
-Both `pull_request` and `workflow_dispatch` are always rehearsals. Requesting
-manual `publish=true` is an error. Their `build_context` records publication as
-ineligible; the publish job cannot run and has no branch/dry-run publication
-path. A rehearsal archive is not a public release, even though its executable
-uses the intended version for the version/installation checks.
+```sh
+python3 -B ci/promote-release.py review --version "$VERSION" \
+  --source "$SOURCE" --run-id "$RUN_ID" > "$REVIEW_FILE"
+```
 
-## Publish only a real tag
+Check that the command succeeded. Present the review file and its SHA-256
+printed on stderr. It covers the commit, workflow hash, run, attempt, artifact
+identity, title, annotation, notes and exact names, sizes and SHA-256 values
+of all eight files, including `SHA256SUMS`. Review the CI, local and relevant
+device evidence and limitations alongside the file. Obtain separate explicit
+approval for this digest, the annotated tag and a normal latest GitHub Release.
+A digest identifies the review. Human approval must be recorded separately.
+Homebrew and site changes each require their own approval.
 
-After reviewing the final source, test evidence and release notes, push its
-stable SemVer tag, such as `v0.1.3`. The official `b1ug/nb1` tag must peel to the
-checked source and that commit must already be an ancestor of `origin/master`.
-Branch pushes, fork tags and malformed tags cannot pass the context gate.
+Only after that approval, create and push the new annotated tag at the
+approved commit with the exact annotation from the review. Record its
+**tag object ID** as `TAG_OBJECT` and check the peeled commit. Restrict
+tag creation to trusted operators. Historical sources can still contain
+automatic publishing workflows. Never retag or rerun an old release.
 
-Five successful native jobs are required before assembly. Only the publish
-job has `contents: write`; build jobs retain read-only contents permission.
-Assembly downloads only the current workflow run's five named platform
-artifacts, rejects missing/duplicate/mixed sources, and verifies each inner
-archive before producing the global closed inventory.
+### Publish the approved bytes
 
-Publication creates a **new draft**, uploads the entire verified set, downloads
-it again and compares every byte before making it public. An existing release
-is never overwritten or clobbered. A failed publication may leave a draft for
-explicit inspection/recovery; it does not deliberately expose a partial public
-asset set. Published tags and checksums are immutable.
+Set `APPROVED_SHA256` from the independent approval record. Run locally
+from the same clean source. The command has no build or tag creation step.
+
+```sh
+python3 -B ci/promote-release.py publish --version "$VERSION" \
+  --source "$SOURCE" --run-id "$RUN_ID" --tag-object "$TAG_OBJECT" \
+  --approved-sha256 "$APPROVED_SHA256"
+```
+
+The command downloads and verifies the same artifact, compares the entire
+review digest, checks the annotated tag and rejects existing releases and
+drafts. It uploads the exact eight files to a new draft, checks the draft
+URL and downloads every asset. Immediately before publishing by release
+ID, it checks the draft metadata and asset identities again. Keep other
+editors out of the draft during this process because GitHub handles each
+request separately. The command then reads back the public release, latest
+status, tag and files.
+If a step fails, inspect the remote state before any further action.
+A failure can leave a draft or occur after publication. Never overwrite a
+release or regenerate files to match an old approval. Any changed input
+requires a new review and approval.
 
 ## Assets and verification
 

@@ -52,35 +52,60 @@ def git(root, *args):
     return run(["git", *args], root).strip()
 
 
+REPOSITORY = "b1ug/nb1"
+MASTER = "refs/heads/master"
+WORKFLOW = ".github/workflows/release.yml"
+
+
+def notes_version(root):
+    heading = (root / "packaging/release/notes.md").read_text(encoding="utf-8").split("\n", 1)[0]
+    match = re.fullmatch(r"# nb1 (v[^ ]+)(?: .*)?", heading)
+    require(match, "missing version in release notes heading")
+    return match[1]
+
+
 def context(root, environment):
-    """Dispatch is always a rehearsal. Only an official tag already on master may publish."""
+    """Only an explicit source on official master can prepare reviewable bytes."""
     event, ref = environment.get("GITHUB_EVENT_NAME"), environment.get("GITHUB_REF", "")
+    require(event in {"workflow_dispatch", "pull_request"}, "unsupported release event")
+    require(environment.get("INPUT_PUBLISH", "false") == "false", "a build cannot publish")
     source = git(root, "rev-parse", "HEAD")
-    version = environment.get("INPUT_VERSION", "") if event in {"workflow_dispatch", "pull_request"} else ref.removeprefix("refs/tags/")
+    version = notes_version(root) if event == "pull_request" else environment.get("INPUT_VERSION", "")
     identity(version, source)
     require(not git(root, "status", "--porcelain", "--untracked-files=all"), "release source must be clean")
-    require(event in {"workflow_dispatch", "pull_request", "push"}, "unsupported release event")
-    if event in {"workflow_dispatch", "pull_request"}:
-        require(environment.get("INPUT_PUBLISH", "false") == "false", "manual dispatch cannot publish")
-        return {"event": event, "version": version, "source": source, "ref": ref,
-                "publication_eligible": False, "mode": "rehearsal"}
-    require(environment.get("GITHUB_REPOSITORY") == "b1ug/nb1" and ref == "refs/tags/" + version,
-            "publication requires the official repository and an exact version tag")
-    require(git(root, "rev-parse", ref + "^{commit}") == source, "tag does not peel to the checked source")
-    run(["git", "merge-base", "--is-ancestor", source, "refs/remotes/origin/master"], root)
-    return {"event": event, "version": version, "source": source, "ref": ref,
-            "publication_eligible": True, "mode": "tag-build"}
+    value = {"event": event, "version": version, "source": source, "ref": ref,
+             "publication_eligible": False, "mode": "rehearsal"}
+    approved = environment.get("INPUT_PREPARE_SOURCE", "")
+    if approved:
+        require(event == "workflow_dispatch" and ref == MASTER
+                and environment.get("GITHUB_REPOSITORY") == REPOSITORY
+                and environment.get("GITHUB_WORKFLOW_REF") == f"{REPOSITORY}/{WORKFLOW}@{MASTER}"
+                and approved == source == environment.get("GITHUB_SHA") == environment.get("GITHUB_WORKFLOW_SHA"),
+                "preparation requires the approved master source and workflow")
+        require(notes_version(root) == version, "release notes version differs")
+        require(not git(root, "for-each-ref", "--format=%(refname)", "refs/tags/" + version), "version tag already exists")
+        value.update(mode="prepared", run_id=environment.get("GITHUB_RUN_ID"),
+                     run_attempt=environment.get("GITHUB_RUN_ATTEMPT"))
+    check_context(value, version, source)
+    return value
 
 
 def check_context(value, version, source):
-    require(isinstance(value, dict) and set(value) == {"event", "version", "source", "ref", "publication_eligible", "mode"},
-            "unexpected build context")
+    fields = {"event", "version", "source", "ref", "publication_eligible", "mode"}
+    require(isinstance(value, dict), "invalid build context")
+    prepared = value.get("mode") == "prepared"
+    if prepared:
+        fields.update({"run_id", "run_attempt"})
+        require(all(isinstance(value.get(k), str) and re.fullmatch(r"[1-9][0-9]{0,19}", value[k])
+                    for k in ("run_id", "run_attempt")), "invalid preparation run")
+    require(set(value) == fields, "unexpected build context")
     require(value["version"] == version and value["source"] == source, "context source/version mismatch")
-    expected = value["event"] == "push"
-    require(type(value["publication_eligible"]) is bool and value["publication_eligible"] == expected,
-            "invalid publication eligibility")
-    require((expected and value["mode"] == "tag-build" and value["ref"] == "refs/tags/" + version)
-            or (not expected and value["event"] in {"workflow_dispatch", "pull_request"} and value["mode"] == "rehearsal"),
+    # Published tag builds remain verifiable as historical data only.
+    legacy = value["event"] == "push"
+    require(value["publication_eligible"] is legacy, "invalid publication eligibility")
+    require((legacy and value["mode"] == "tag-build" and value["ref"] == "refs/tags/" + version)
+            or (value["event"] in {"workflow_dispatch", "pull_request"} and value["mode"] == "rehearsal")
+            or (prepared and value["event"] == "workflow_dispatch" and value["ref"] == MASTER),
             "invalid release event/mode")
 
 
@@ -599,7 +624,7 @@ def assemble(platform_root, output, version, source):
     return manifest
 
 
-def verify_release(directory, version, source, publish=False):
+def verify_release(directory, version, source, *, prepared=False):
     identity(version, source); directory = Path(directory)
     require(not directory.is_symlink(), "release directory is a symlink")
     manifest = BASE.read_json(BASE.regular_bytes(directory / "release.json", 8 * BASE.JSON_BYTES))
@@ -608,7 +633,7 @@ def verify_release(directory, version, source, publish=False):
     require(type(manifest["schema_version"]) is int and manifest["schema_version"] == 1 and manifest["artifact_kind"] == "nb1-release-suite" and manifest["release"] is True
             and manifest["version"] == version and manifest["source"] == source and manifest["scope"] == SCOPE, "invalid release suite")
     check_context(manifest["build_context"], version, source)
-    require(not publish or manifest["build_context"]["publication_eligible"], "rehearsal cannot publish")
+    require(not prepared or manifest["build_context"]["mode"] == "prepared", "only prepared builds can be reviewed")
     expected_targets = {os_name + "-" + arch for os_name, arch in TARGETS}
     require(set(manifest["platforms"]) == expected_targets, "missing release platforms")
     expected_assets = set()
@@ -661,7 +686,6 @@ def main():
         command.add_argument("--directory" if operation != "assemble" else "--platform-root", required=True, type=Path)
         if operation == "assemble": command.add_argument("--output", required=True, type=Path)
         for name in ("version", "source"): command.add_argument("--" + name, required=True)
-        if operation == "verify": command.add_argument("--for-publication", action="store_true")
     args = p.parse_args()
     try:
         if args.operation == "context":
@@ -669,13 +693,13 @@ def main():
             with args.output.open("x") as f: f.write(BASE.json_bytes(value).decode())
             if os.environ.get("GITHUB_OUTPUT"):
                 with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-                    f.write("version=" + value["version"] + "\nsource=" + value["source"] + "\npublish=" + str(value["publication_eligible"]).lower() + "\n")
+                    f.write("version=" + value["version"] + "\nsource=" + value["source"] + "\n")
         elif args.operation == "verify-download": value = verify_download(args.expected, args.downloaded)
         elif args.operation == "stage":
             value = stage(args.root, args.cli, args.output, args.version, args.source, BASE.read_json(args.context.read_bytes()))
         elif args.operation == "verify-platform": value = verify_platform(args.directory, args.version, args.source)
         elif args.operation == "assemble": value = assemble(args.platform_root, args.output, args.version, args.source)
-        else: value = verify_release(args.directory, args.version, args.source, args.for_publication)
+        else: value = verify_release(args.directory, args.version, args.source)
     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
         p.exit(1, "release suite rejected: " + str(error) + "\n")
     print(json.dumps({"status": "PASS", "operation": args.operation, "version": value["version"], "source": value["source"]}))

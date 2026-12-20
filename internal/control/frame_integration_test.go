@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -168,6 +169,13 @@ func TestFrameIntegrationQuiesceRepeatNoReadsAndCleanupBeforeTerminal(t *testing
 }
 
 func TestFrameIntegrationConcurrentReplayAndCrossKindConflict(t *testing.T) {
+	// Keep real concurrent submissions and the 50 ms frame deadline. Advance
+	// time only when the workers are blocked, independent of host scheduling.
+	synctest.Test(t, checkFrameConcurrentReplay)
+}
+
+func checkFrameConcurrentReplay(t *testing.T) {
+	t.Helper()
 	e, b, _ := startFrameIntegration(t, Options{})
 	gate := newEngineGate()
 	defer gate.open()
@@ -484,6 +492,97 @@ func TestFrameIntegrationCloseRetainsNativeHandleUntilReturn(t *testing.T) {
 	calls, _, _, _, closed, unsafe := b.snapshot()
 	if closed != 1 || unsafe || len(engineSetColors(calls)) != 1 {
 		t.Fatalf("shutdown resumed frame writes or leaked the handle: %#v", calls)
+	}
+}
+
+func TestFrameIntegrationDeadlinePreservesQueueAfterVerifiedCleanup(t *testing.T) {
+	for _, tc := range []struct {
+		name, deadline, cleanupFailure string
+		delay                          time.Duration
+		wallClock                      bool
+	}{
+		// The first successful Set and the mandatory 10 ms gap consume the
+		// entire 50 ms interval, or the Set itself returns at the deadline.
+		{"before-second-write", "target 1 before Set", "", 40 * time.Millisecond, false},
+		{"after-first-write", "target 0 after Set", "", 50 * time.Millisecond, false},
+		{"stop-failure", "target 1 before Set", "stop", 40 * time.Millisecond, false},
+		{"read-failure", "target 0 after Set", "read", 50 * time.Millisecond, false},
+		// A synchronous backend that returns late also exercises the production
+		// wall clock. It cannot depend on waking within a narrow success window.
+		{"wall-clock-late-write", "target 0 after Set", "", 60 * time.Millisecond, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			check := func(t *testing.T) {
+				e, b := startSequenceTest(t, Options{})
+				gate := newEngineGate()
+				defer gate.open()
+				failure := fmt.Errorf("synthetic %s failure", tc.cleanupFailure)
+				b.hooks(func(step Step) error {
+					if step.LED == 1 && step.FadeMS == 50 {
+						time.Sleep(tc.delay)
+					}
+					return gate.block()
+				}, func(mode string) error {
+					if mode == "off" && tc.cleanupFailure == "stop" {
+						return failure
+					}
+					return nil
+				}, func() error {
+					if tc.cleanupFailure == "read" {
+						return failure
+					}
+					return nil
+				})
+
+				p, ticket := frameIntegrationProgram(), receiptTicket(e, 51)
+				p.OnFinish = "hold"
+				first := submitFrameIntegration(t, e, p, ticket)
+				awaitEngineSignal(t, gate.entered)
+				submitScheduledColor(t, e, "a", "waiting", "queue", "#123456")
+				gate.open()
+				job := awaitFrameIntegration(t, e, first.Job.ID, "failed")
+				if !strings.Contains(job.Error, tc.deadline+": frame deadline exceeded") || job.CompletedFrames != 0 || job.CompletedTargetWrites != 3 {
+					t.Fatalf("deadline lost or frame advanced: %#v", job)
+				}
+				wantColors := []string{"#990000", "#000099", "#000099"}
+				if tc.cleanupFailure == "" {
+					awaitSequenceTerminal(t, e, "waiting", "succeeded")
+					wantColors = append(wantColors, "#123456")
+					if state, _ := e.Device("a"); state.Connection != "online" || state.LastError != "" {
+						t.Fatalf("host deadline reported as device failure: %#v", state)
+					}
+				} else {
+					waiting := awaitSequenceTerminal(t, e, "waiting", "failed")
+					if !strings.Contains(job.Error, failure.Error()) || !strings.Contains(waiting.Error, failure.Error()) || waiting.StartedAt != nil {
+						t.Fatalf("cleanup failure must prevent queued playback: %#v, %#v", job, waiting)
+					}
+					awaitEngineCondition(t, func() bool {
+						state, _ := e.Device("a")
+						_, _, _, _, closed, _ := b.snapshot()
+						return state.Connection == "offline" && closed == 1
+					})
+				}
+				if replay := submitFrameIntegration(t, e, p, ticket); !replay.Replayed || !reflect.DeepEqual(replay.Job, job) {
+					t.Fatalf("failed frame receipt changed: %#v", replay)
+				}
+				calls, _, _, max, closed, unsafe := b.snapshot()
+				if max != 1 || unsafe || tc.cleanupFailure == "" && closed != 0 || !reflect.DeepEqual(engineSetColors(calls), wantColors) {
+					t.Fatalf("handle closed or targets replayed after deadline: %#v", calls)
+				}
+				for i, call := range calls {
+					if call.kind == "set" && call.step.FadeMS == 50 {
+						if i+2 >= len(calls) || calls[i+1].mode != "off" || tc.cleanupFailure != "stop" && calls[i+2].kind != "read" {
+							t.Fatalf("missing off cleanup or readback after deadline: %#v", calls)
+						}
+					}
+				}
+			}
+			if tc.wallClock {
+				check(t)
+			} else {
+				synctest.Test(t, check)
+			}
+		})
 	}
 }
 

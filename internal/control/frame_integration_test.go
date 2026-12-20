@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -168,6 +169,13 @@ func TestFrameIntegrationQuiesceRepeatNoReadsAndCleanupBeforeTerminal(t *testing
 }
 
 func TestFrameIntegrationConcurrentReplayAndCrossKindConflict(t *testing.T) {
+	// Keep real concurrent submissions and the 50 ms frame deadline. Advance
+	// time only when the workers are blocked, independent of host scheduling.
+	synctest.Test(t, checkFrameConcurrentReplay)
+}
+
+func checkFrameConcurrentReplay(t *testing.T) {
+	t.Helper()
 	e, b, _ := startFrameIntegration(t, Options{})
 	gate := newEngineGate()
 	defer gate.open()

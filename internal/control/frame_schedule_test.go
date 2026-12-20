@@ -185,6 +185,7 @@ func TestFrameScheduleDeadlineStopsBeforeFollowingTarget(t *testing.T) {
 		{"first-at-deadline", map[int]time.Duration{3: 100 * time.Millisecond}, nil, 3},
 		{"first-past-deadline", map[int]time.Duration{3: 101 * time.Millisecond}, nil, 3},
 		{"second-at-deadline", map[int]time.Duration{4: 90 * time.Millisecond}, nil, 4},
+		{"gap-at-deadline", nil, map[int]time.Duration{3: 90 * time.Millisecond}, 3},
 		{"gap-past-deadline", nil, map[int]time.Duration{3: 100 * time.Millisecond}, 3},
 	}
 	for _, test := range cases {

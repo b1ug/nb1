@@ -26,9 +26,13 @@ def api(path, *args):
 
 
 def download(path, limit):
+    # Actions serves an archive redirect with the default API media type.
+    # Only the Release asset endpoint needs an explicit binary response.
+    command = ["gh", "api", "--hostname", "github.com", f"repos/{REPO}/{path}"]
+    if path.startswith("releases/assets/"):
+        command.extend(["-H", "Accept: application/octet-stream"])
     with tempfile.TemporaryFile() as output:
-        subprocess.run(["gh", "api", "--hostname", "github.com", f"repos/{REPO}/{path}",
-                        "-H", "Accept: application/octet-stream"], stdout=output, check=True, timeout=300)
+        subprocess.run(command, stdout=output, check=True, timeout=300)
         require(output.tell() <= limit, "download exceeds size limit")
         output.seek(0)
         return output.read()
@@ -75,6 +79,23 @@ def unpack(directory, origin, version):
             with (directory / item.filename).open("xb") as output:
                 output.write(archive.read(item))
     require(not remaining, "missing suite member")
+
+
+def verify_upload(artifact_id, directory, version, source):
+    """Exercise the actual Actions download path against the assembled files."""
+    SUITE.identity(version, source)
+    require(re.fullmatch(r"[1-9][0-9]{0,19}", artifact_id), "invalid artifact ID")
+    artifact = api(f"actions/artifacts/{artifact_id}")
+    require(str(artifact["id"]) == artifact_id and artifact["expired"] is False
+            and 0 < artifact["size_in_bytes"] <= 6 * BASE.MAX_BYTES, "unexpected uploaded artifact")
+    origin = {"artifact_id": artifact["id"], "zip_bytes": artifact["size_in_bytes"],
+              "zip_digest": artifact["digest"]}
+    with tempfile.TemporaryDirectory(prefix="nb1-upload-check-") as tmp:
+        downloaded = Path(tmp)
+        unpack(downloaded, origin, version)
+        SUITE.verify_download(directory, downloaded)
+        SUITE.verify_release(downloaded, version, source)
+    return origin
 
 
 def inventory(directory):
@@ -190,6 +211,10 @@ def publish(directory, record, approved, tag_object):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="operation", required=True)
+    verify = commands.add_parser("verify-upload", help="Compare the Actions archive with the assembled suite")
+    verify.add_argument("--directory", type=Path, required=True)
+    for field in ("artifact-id", "version", "source"):
+        verify.add_argument("--" + field, required=True)
     for name in ("review", "publish"):
         command = commands.add_parser(name)
         for field in ("version", "source", "run-id"):
@@ -199,6 +224,10 @@ def main():
             command.add_argument("--tag-object", required=True)
     args = parser.parse_args()
     try:
+        if args.operation == "verify-upload":
+            origin = verify_upload(args.artifact_id, args.directory, args.version, args.source)
+            sys.stdout.buffer.write(BASE.json_bytes(origin))
+            return
         require(not os.environ.get("GITHUB_ACTIONS"), "run from a trusted local checkout")
         with tempfile.TemporaryDirectory(prefix="nb1-review-") as tmp:
             directory = Path(tmp) / "suite"

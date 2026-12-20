@@ -605,6 +605,12 @@ class ReleaseSuiteTests(unittest.TestCase):
                     patch.object(PROMOTE, "api", return_value={"status": "identical"}), \
                     patch.object(PROMOTE, "download", return_value=data.getvalue()), \
                     patch.object(PROMOTE, "provenance", return_value=origin):
+                uploaded = {"id": 30, "expired": False, "size_in_bytes": origin["zip_bytes"],
+                            "digest": origin["zip_digest"]}
+                with patch.object(PROMOTE, "api", return_value=uploaded):
+                    self.assertEqual(PROMOTE.verify_upload("30", output, RELEASE_VERSION, SOURCE)["artifact_id"], 30)
+                    with self.assertRaisesRegex(ValueError, "unexpected uploaded artifact"):
+                        PROMOTE.verify_upload("31", output, RELEASE_VERSION, SOURCE)
                 record = review("reviewed")
                 self.assertEqual(record, review("repeat"))
                 RELEASE.verify_download(output, root / "reviewed")
@@ -636,6 +642,22 @@ class ReleaseSuiteTests(unittest.TestCase):
                 PROMOTE.provenance("18", SOURCE)
         with patch.object(PROMOTE, "api", side_effect=[run, dict(total_count=1, artifacts=[asset])]):
             self.assertEqual(PROMOTE.provenance("18", SOURCE)["artifact_id"], 30)
+
+    def test_download_uses_the_media_type_for_each_github_endpoint(self):
+        def respond(argv, *, stdout, check, timeout):
+            self.assertTrue(check)
+            self.assertGreater(timeout, 0)
+            stdout.write(b"archive")
+
+        with patch.object(PROMOTE.subprocess, "run", side_effect=respond) as gh:
+            self.assertEqual(PROMOTE.download("actions/artifacts/30/zip", 7), b"archive")
+            self.assertEqual(gh.call_args.args[0][-1], "repos/b1ug/nb1/actions/artifacts/30/zip")
+            self.assertNotIn("Accept: application/octet-stream", gh.call_args.args[0])
+            self.assertEqual(PROMOTE.download("releases/assets/8", 7), b"archive")
+            self.assertEqual(gh.call_args.args[0][-3:], [
+                "repos/b1ug/nb1/releases/assets/8", "-H", "Accept: application/octet-stream"])
+            with self.assertRaisesRegex(ValueError, "size limit"):
+                PROMOTE.download("actions/artifacts/30/zip", 6)
 
     def test_artifact_rejects_unsafe_or_duplicate_files_before_verifying_payloads(self):
         for name in ("../release.json", "release.json", "unreviewed"):

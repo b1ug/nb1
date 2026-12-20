@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/b1ug/nb1/internal/buildmeta"
 	"github.com/b1ug/nb1/internal/doctor"
 	"github.com/b1ug/nb1/internal/remoteaccess"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -29,23 +30,7 @@ func Version(linkedVersion string) string {
 		return summary
 	}
 	build := doctor.ReadBuild(false)
-	dirty := ""
-	if build.Modified == "true" {
-		dirty = "-dirty"
-	}
-	if revision := build.Revision; revision != "" {
-		if len(revision) > 12 {
-			revision = revision[:12]
-		}
-		return "candidate-" + revision + dirty
-	}
-	if version := build.Main.Version; version != "" && version != "(devel)" {
-		if strings.HasSuffix(version, "-dirty") || strings.HasSuffix(version, "+dirty") {
-			return version
-		}
-		return version + dirty
-	}
-	return "development"
+	return buildmeta.DisplayVersion(build.Revision, build.Modified, build.Main.Version)
 }
 
 // RunStdioCommand runs MCP independently of the human CLI's configuration and logs.

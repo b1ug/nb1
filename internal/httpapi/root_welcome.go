@@ -142,17 +142,12 @@ func (h *handler) serveWelcome(w http.ResponseWriter, r *http.Request) {
 func readRootBuild() rootBuild {
 	info, ok := debug.ReadBuildInfo()
 	version := ""
+	build := rootBuild{Revision: strings.TrimSpace(buildmeta.GitCommit), Modified: "unknown"}
 	if ok && info != nil {
 		version = info.Main.Version
-	}
-	if (version == "" || version == "(devel)") && strings.TrimSpace(buildmeta.GitSummary) != "" {
-		version = strings.TrimSpace(buildmeta.GitSummary)
-	}
-	if version == "" || version == "(devel)" {
-		version = "development"
-	}
-	build := rootBuild{Version: version, Revision: strings.TrimSpace(buildmeta.GitCommit), Modified: "unknown"}
-	if ok && info != nil {
+		if info.Main.Replace != nil {
+			version = info.Main.Replace.Version
+		}
 		for _, setting := range info.Settings {
 			switch setting.Key {
 			case "vcs.revision":
@@ -162,5 +157,6 @@ func readRootBuild() rootBuild {
 			}
 		}
 	}
+	build.Version = buildmeta.DisplayVersion(build.Revision, build.Modified, version)
 	return build
 }

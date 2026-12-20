@@ -334,6 +334,14 @@ class Smoke:
         status, health = request(origin, "GET", "/healthz")
         require(status == 200 and health == {"status": "ok", "api_version": "v1"}, "health contract mismatch")
         self.check("health", http_status=status)
+        cli = json.loads(self.cli(first, ["version", "--json"], "cli-version").text("stdout"))
+        status, welcome = request(origin, "GET", "/")
+        build = welcome.get("build", {})
+        require(status == 200 and cli["version"] and build.get("version") == cli["version"]
+                and build.get("revision", "") == cli["build"]["revision"]
+                and build.get("modified") == cli["build"]["modified"],
+                "daemon welcome and CLI disagree on executable identity")
+        self.check("welcome_matches_cli", version=cli["version"], revision=build.get("revision", ""))
         # Exercise the byte-verified embedded bundle in the built executable,
         # so checkout transformations cannot hide behind a successful build.
         for path, content_type in [("/demo/", "text/html"),
@@ -368,6 +376,24 @@ class Smoke:
         require(status == 200 and preview == cli_preview and preview["device_check"]["status"] == "unknown"
                 and preview["total_steps"] > 0, "pure preview or offline capability semantics mismatch")
         self.check("http_and_cli_preview", device_check="unknown", execution_requested=False)
+        status, policy = request(origin, "GET", "/v1/playback")
+        require(status == 200 and policy.get("status") == "allowed" and policy.get("mode") == "always",
+                "legacy profile did not default to allowed playback")
+        status, locked = request(origin, "POST", "/v1/playback/override", {"mode": "suppress", "duration_ms": 60000})
+        require(status == 200 and locked.get("status") == "suppressed", "playback suppression failed")
+        status, invalid = request(origin, "POST", "/v1/playback/override?serial=" + ABSENT_SERIAL,
+                                  {"mode": "permit", "duration_ms": 60000})
+        require(status == 400 and invalid.get("error", {}).get("code") == "invalid_request",
+                "a device-specific query was accepted on a daemon-wide override")
+        status, refusal = request(origin, "POST", "/v1/jobs", {"id": "smoke-suppressed", **action})
+        require(status == 423 and refusal.get("error", {}).get("code") == "playback_suppressed",
+                "suppression did not survive the malformed permit request")
+        status, restored = request(origin, "DELETE", "/v1/playback/override")
+        require(status == 200 and restored.get("status") == "allowed", "clearing suppression failed")
+        status, missing = request(origin, "GET", "/v1/jobs/smoke-suppressed")
+        require(status == 404 and missing.get("error", {}).get("code") == "not_found",
+                "suppressed Job was retained")
+        self.check("playback_suppression", malformed_permit=400, refused=423, retained=False)
         status, rejection = request(origin, "POST", "/v1/jobs", {"id": "smoke-offline-job", "serial": ABSENT_SERIAL,
                                                                "action": {"kind": "set", "color": "red"}})
         require(status == 503 and rejection.get("error", {}).get("code") == "unavailable", "offline execution was not refused")

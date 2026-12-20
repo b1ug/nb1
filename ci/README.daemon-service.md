@@ -8,8 +8,10 @@ candidate package it runs `ci/daemon-process-smoke.py` against that exact
 executable, not a mock HTTP server. Its separate evidence artifact records:
 
 - Metadata-only discovery with no blink(1) attached on hosted runners.
-- An explicitly absent configured device, HTTP health, CLI access, pure preview,
-  rejected offline execution, and the embedded Web assets and policy.
+- An explicitly absent configured device, HTTP health, matching CLI and daemon
+  build identity, pure preview, rejected offline execution, and the embedded Web assets and policy.
+- A legacy profile that defaults to allowed playback, a temporary suppression
+  that survives an invalid permit request, and no retained Job after clearing it.
 - A refused conflicting listener and foreign Origin, with the original daemon
   still healthy.
 - Color and frozen Pattern persistence after process restart from another

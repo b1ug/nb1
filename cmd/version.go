@@ -11,6 +11,7 @@ import (
 	"github.com/1set/gut/ystring"
 	"github.com/b1ug/gid"
 	"github.com/b1ug/nb1/config"
+	"github.com/b1ug/nb1/internal/buildmeta"
 	"github.com/b1ug/nb1/internal/doctor"
 	"github.com/b1ug/nb1/util"
 	"github.com/spf13/cobra"
@@ -40,29 +41,14 @@ func resolvedVersionFields(fields versionFields, build doctor.Build) versionFiel
 			fields.goVersion = runtime.Version()
 		}
 	}
-	dirty := ""
-	if build.Modified == "true" {
-		dirty = "-dirty"
-	}
 	if strings.TrimSpace(fields.gitCommit) == "" && build.Revision != "" {
-		fields.gitCommit = build.Revision + dirty
+		fields.gitCommit = build.Revision
+		if build.Modified == "true" {
+			fields.gitCommit += "-dirty"
+		}
 	}
 	if strings.TrimSpace(fields.gitSummary) == "" {
-		switch {
-		case build.Revision != "":
-			revision := build.Revision
-			if len(revision) > 12 {
-				revision = revision[:12]
-			}
-			fields.gitSummary = "candidate-" + revision + dirty
-		case build.Main.Version != "" && build.Main.Version != "(devel)":
-			fields.gitSummary = build.Main.Version
-			if dirty != "" && !strings.HasSuffix(fields.gitSummary, "-dirty") && !strings.HasSuffix(fields.gitSummary, "+dirty") {
-				fields.gitSummary += dirty
-			}
-		default:
-			fields.gitSummary = "development"
-		}
+		fields.gitSummary = buildmeta.DisplayVersion(build.Revision, build.Modified, build.Main.Version)
 	}
 	return fields
 }

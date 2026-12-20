@@ -83,6 +83,8 @@ nb1 playback override clear
 nb1 playback requests --limit 20
 ```
 
+Playback 命令作用于整个 daemon，拒绝显式传入的 `--device` 和 `-d`。设置或清除临时覆盖前，请先取消非空的 `NB1_DEVICE` 环境变量。配置文件中的默认设备不会缩小覆盖范围。保留 `NB1_DEVICE` 时仍可查询状态和历史。设置临时覆盖时只传一次 `--for`。查询历史时最多传一次 `--limit`，取值为十进制整数。
+
 `suppress` 会忽略持久模式并抑制新的播放请求；`permit` 会忽略持久模式并允许播放。新覆盖会替换旧覆盖。`clear` 立即恢复持久策略。覆盖会自动到期，最长 720 小时；daemon 重启后覆盖消失。
 
 ## HTTP 与 MCP

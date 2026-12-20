@@ -1,6 +1,6 @@
 {
-  "manifest_sha256": "2720a1521ab761d4a8650accbc32e911d7de9e569adfb8fbdbdb4e5c691636b3",
+  "manifest_sha256": "75efb9fa33a0454738895bbc60fe103282e19adb9cf23f46da5323d125f2e0bd",
   "product": "nb1-web",
   "schema_version": 1,
-  "source_commit": "de0691a263e05093c65f8a872b23670a2e469fa1"
+  "source_commit": "0ee6d2ed3d90c645b9dd8b1bcd99c6ed4ba7c12a"
 }

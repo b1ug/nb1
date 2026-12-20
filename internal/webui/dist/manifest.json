@@ -4,9 +4,9 @@
   "asset_base": "./",
   "source": {
     "repository": "https://github.com/b1ug/nb1-debugger",
-    "commit": "de0691a263e05093c65f8a872b23670a2e469fa1",
+    "commit": "0ee6d2ed3d90c645b9dd8b1bcd99c6ed4ba7c12a",
     "dirty": false,
-    "tree_sha256": "743b653608c6d13f7b93255bda77e051bd0d6eb0baebd71d20df1406b93322eb"
+    "tree_sha256": "1757142b5a86e2307f8f8740c98a86c9fd91e8ff05ff38bdcc7943e49dab7d57"
   },
   "build": {
     "tool": "static-nightlab/v1",
@@ -59,11 +59,11 @@
     },
     {
       "path": "demo.js",
-      "bytes": 58320,
-      "sha256": "2296daf6f059b6b26049c737e96c4f2aeadfaaa51898dbad1705f444906e351a",
+      "bytes": 58630,
+      "sha256": "734284abbf80d75768c4583e6958855166ae893ff2b217acf38e69608eccf7e5",
       "encoding": "identity",
-      "decoded_bytes": 58320,
-      "decoded_sha256": "2296daf6f059b6b26049c737e96c4f2aeadfaaa51898dbad1705f444906e351a"
+      "decoded_bytes": 58630,
+      "decoded_sha256": "734284abbf80d75768c4583e6958855166ae893ff2b217acf38e69608eccf7e5"
     },
     {
       "path": "editor-LICENSES.txt",
@@ -163,11 +163,11 @@
     },
     {
       "path": "locales.js",
-      "bytes": 13638,
-      "sha256": "328f39188f505cad5126a4a0a6202c6ebcd9a2b574a06543edc7372af6656129",
+      "bytes": 13685,
+      "sha256": "2c01aa2816859a475aaf4d16b291a23cdd0f2cbdf7997eaa22052a58e7f6c840",
       "encoding": "identity",
-      "decoded_bytes": 13638,
-      "decoded_sha256": "328f39188f505cad5126a4a0a6202c6ebcd9a2b574a06543edc7372af6656129"
+      "decoded_bytes": 13685,
+      "decoded_sha256": "2c01aa2816859a475aaf4d16b291a23cdd0f2cbdf7997eaa22052a58e7f6c840"
     },
     {
       "path": "nightlab/THREE-LICENSE.txt",

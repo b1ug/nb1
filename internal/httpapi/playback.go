@@ -4,9 +4,11 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/b1ug/nb1/internal/control"
+	"github.com/b1ug/nb1/internal/playback"
 )
 
 func (h *handler) servePlayback(w http.ResponseWriter, r *http.Request) bool {
@@ -31,31 +33,23 @@ func (h *handler) servePlayback(w http.ResponseWriter, r *http.Request) bool {
 			writeError(w, http.StatusBadRequest, "invalid_request", "request bodies are not supported")
 			return true
 		}
-		query, err := url.ParseQuery(r.URL.RawQuery)
-		if err != nil || r.URL.ForceQuery && r.URL.RawQuery == "" {
-			writeError(w, http.StatusBadRequest, "invalid_request", "invalid query string")
-			return true
-		}
 		limit := 0
-		if raw, exists := query["limit"]; exists {
-			if len(raw) != 1 {
-				writeError(w, http.StatusBadRequest, "invalid_request", "limit must appear at most once")
+		if r.URL.RawQuery != "" || r.URL.ForceQuery {
+			query, err := url.ParseQuery(r.URL.RawQuery)
+			if err != nil || len(query) != 1 || len(query["limit"]) != 1 || strings.Contains(r.URL.RawQuery, "&") {
+				writeError(w, http.StatusBadRequest, "invalid_request", "expected a single limit query parameter")
 				return true
 			}
-			parsed, err := strconv.Atoi(raw[0])
-			if err != nil || parsed < 1 || parsed > 10000 {
+			parsed, err := strconv.Atoi(query.Get("limit"))
+			if err != nil || parsed < 1 || parsed > playback.MaxHistoryLimit {
 				writeError(w, http.StatusBadRequest, "invalid_request", "limit must be an integer from 1 to 10000")
 				return true
 			}
 			limit = parsed
 		}
-		if len(query) > 1 {
-			writeError(w, http.StatusBadRequest, "invalid_request", "only the limit query parameter is supported")
-			return true
-		}
 		maximum := service.PlaybackStatus().HistoryLimit
 		if maximum <= 0 {
-			maximum = 100
+			maximum = playback.DefaultHistoryLimit
 		}
 		if limit == 0 || limit > maximum {
 			limit = maximum
@@ -71,7 +65,7 @@ func (h *handler) servePlayback(w http.ResponseWriter, r *http.Request) bool {
 		switch r.Method {
 		case http.MethodPost:
 			var input playbackOverrideRequest
-			if !decodeJSON(w, r, &input) {
+			if !readSequenceJSON(w, r, &input) {
 				return true
 			}
 			if input.DurationMS < 1 || input.DurationMS > int64((30*24*time.Hour)/time.Millisecond) {

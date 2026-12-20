@@ -156,6 +156,37 @@ func TestSequenceDirectPreflightNeverOpensDevice(t *testing.T) {
 	}
 }
 
+func TestSequenceDirectSuppressionPrecedesDeviceOpen(t *testing.T) {
+	for _, tc := range []struct {
+		mode, reason string
+	}{
+		{"never", "mode_never"},
+		{"weekly", "outside_weekly_window"}, // No listed windows.
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			sequenceDirectProfile(t)
+			profile := "device: '20000001'\nplayback:\n  mode: " + tc.mode + "\n"
+			if err := os.WriteFile(os.Getenv("NB1_CONFIG"), []byte(profile), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var opens atomic.Int32
+			driver := sequenceDirectTestDriver{open: func(string) (control.Backend, error) {
+				opens.Add(1)
+				return nil, control.ErrBusy
+			}}
+			file := sequenceControlFile(t, `{"action":{"kind":"set","color":"red"}}`)
+			raw, _, err := executeSequenceDirect(t.Context(), driver, "--direct", "run", file)
+			if !errors.Is(err, control.ErrPlaybackSuppressed) || !strings.Contains(err.Error(), tc.reason) || opens.Load() != 0 {
+				t.Fatalf("suppressed direct run: opens=%d err=%v", opens.Load(), err)
+			}
+			result := directOutput(t, raw)
+			if result.Mode != "direct" || !result.EngineClosed || result.Job != nil {
+				t.Fatalf("unexpected suppression result: %+v", result)
+			}
+		})
+	}
+}
+
 func TestSequenceDirectFreezesLocalColorAndReleasesHold(t *testing.T) {
 	lib := sequenceDirectProfile(t)
 	store := libraryv1.New(lib)

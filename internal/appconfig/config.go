@@ -296,9 +296,9 @@ func decode(data []byte, config *Config) error {
 			return mapping(value, key, func(key string, value *yaml.Node) error {
 				switch key {
 				case "mode":
-					return stringValue(value, "playback.mode", &config.Playback.Mode)
+					return nonEmptyStringValue(value, "playback.mode", &config.Playback.Mode)
 				case "timezone":
-					return stringValue(value, "playback.timezone", &config.Playback.Timezone)
+					return nonEmptyStringValue(value, "playback.timezone", &config.Playback.Timezone)
 				case "history_limit":
 					if value.Kind != yaml.ScalarNode || value.Tag != "!!int" {
 						return fmt.Errorf("playback.history_limit must be an integer")
@@ -353,6 +353,18 @@ func mapping(node *yaml.Node, path string, visit func(string, *yaml.Node) error)
 		if err := visit(node.Content[i].Value, node.Content[i+1]); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// Omitted playback settings inherit Defaults. Explicit empty strings must
+// not trigger the policy's Go zero-value defaults during normalization.
+func nonEmptyStringValue(node *yaml.Node, path string, out *string) error {
+	if err := stringValue(node, path, out); err != nil {
+		return err
+	}
+	if *out == "" {
+		return fmt.Errorf("%s must not be empty", path)
 	}
 	return nil
 }

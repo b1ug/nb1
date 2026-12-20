@@ -947,9 +947,11 @@ func TestPlaybackToolErrorClassification(t *testing.T) {
 	}{
 		{"null status", "get_playback_status", `{}`, 200, `null`, "invalid_daemon_response", false},
 		{"empty history envelope", "list_playback_requests", `{}`, 200, `{"requests":null,"count":0,"limit":0}`, "invalid_daemon_response", false},
+		{"contradictory history", "list_playback_requests", `{}`, 200, `{"requests":[{"id":1,"received_at":"2026-11-22T12:00:00Z","decision":"allowed","reason":"mode_never","kind":"sequence"}],"count":1,"limit":1}`, "invalid_daemon_response", false},
 		{"empty override confirmation", "set_playback_override", `{"mode":"permit","duration_ms":1000}`, 200, `{}`, "invalid_daemon_response", true},
 		{"other override", "set_playback_override", `{"mode":"suppress","duration_ms":60000}`, 200, permit, "invalid_daemon_response", true},
 		{"excess duration", "set_playback_override", `{"mode":"permit","duration_ms":1000}`, 200, permit, "invalid_daemon_response", true},
+		{"short duration", "set_playback_override", `{"mode":"permit","duration_ms":3600000}`, 200, permit, "invalid_daemon_response", true},
 		{"override still active", "clear_playback_override", `{}`, 200, permit, "invalid_daemon_response", true},
 		{"old daemon", "clear_playback_override", `{}`, 404, `{"error":{"code":"not_found","message":"unknown API route"}}`, "playback_unsupported", false},
 		{"token rejected", "set_playback_override", `{"mode":"permit","duration_ms":1000}`, 401, `{"error":{"code":"unauthorized","message":"unauthorized"}}`, "unauthorized", false},

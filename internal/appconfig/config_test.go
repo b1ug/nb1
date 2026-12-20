@@ -80,6 +80,18 @@ func TestLoadDefaultsAndOpaqueLegacyFields(t *testing.T) {
 	}
 }
 
+func TestPlaybackPolicyDefaultsForOmittedSettings(t *testing.T) {
+	for _, text := range []string{"device: '20000001'\n", "playback: {}\n", "playback:\n  history_limit: 3\n"} {
+		cfg, err := Load(configSelection(t, text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Playback.Mode != playback.ModeAlways || cfg.Playback.Timezone != "local" {
+			t.Fatalf("unexpected defaults for %q: %+v", text, cfg.Playback)
+		}
+	}
+}
+
 func TestPlaybackPolicyLoadsWeeklyWindows(t *testing.T) {
 	selected := configSelection(t, "playback:\n  mode: weekly\n  timezone: America/Los_Angeles\n  history_limit: 42\n  weekly:\n    mon:\n      start: '08:00'\n      end: '20:00'\n    fri:\n      start: '22:00'\n      end: '02:00'\n      overnight: true\n")
 	config, err := Load(selected)
@@ -260,6 +272,8 @@ func TestLoadRejectsAmbiguousOrInvalidConfiguration(t *testing.T) {
 		"server:\n  listen: '0.0.0.0:8931'\n", "server:\n  listen: 'example.com:8931'\n", "server:\n  listen: '127.0.0.1:65536'\n", "server:\n  listen: '127.0.0.1:+80'\n",
 		"jobs:\n  terminal_limit: 0\n", "jobs:\n  terminal_limit: -1\n", "jobs:\n  terminal_limit: 1.5\n", "jobs:\n  terminal_limit: '3'\n", "jobs:\n  terminal_limit: 999999999999999999999999999999999999\n",
 		"jobs:\n  terminal_ttl: 0s\n", "jobs:\n  terminal_ttl: -1m\n", "jobs:\n  terminal_ttl: 30\n", "jobs:\n  terminal_ttl: forever\n",
+		"playback:\n  mode: ''\n  weekly:\n    mon: {start: '08:00', end: '20:00'}\n",
+		"playback:\n  mode: weekly\n  timezone: ''\n",
 		"playback:\n  mode: quiet\n", "playback:\n  mode: weekly\n  weekly:\n    monday:\n      start: '08:00'\n      end: '20:00'\n",
 		"playback:\n  mode: weekly\n  weekly:\n    mon:\n      start: '22:00'\n      end: '02:00'\n",
 		"playback:\n  mode: weekly\n  weekly:\n    mon:\n      start: '8am'\n      end: '20:00'\n",

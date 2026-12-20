@@ -70,6 +70,43 @@ type routedSequenceTestDriver func(string) (Backend, error)
 
 func (d routedSequenceTestDriver) Open(serial string) (Backend, error) { return d(serial) }
 
+func TestRoutedSequenceSuppressionPrecedesBusyDevice(t *testing.T) {
+	driver := routedSequenceTestDriver(func(string) (Backend, error) { return nil, ErrBusy })
+	e, err := New(driver, Options{Serials: []string{"a"}, PollInterval: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := e.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	awaitEngineCondition(t, func() bool {
+		state, _ := e.Device("a")
+		return state.Connection == "busy"
+	})
+	prepare := func() (sequence.Sequence, SequenceRoute, error) {
+		return sequenceTestInput(), SequenceRoute{Serial: "a", Source: "trigger"}, nil
+	}
+	if _, err := e.SetPlaybackOverride(PlaybackOverrideSuppress, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.SubmitRoutedSequence(t.Context(), "", "quiet", [32]byte{}, prepare); !errors.Is(err, ErrPlaybackSuppressed) {
+		t.Fatalf("suppressed trigger returned %v", err)
+	}
+	if _, err := e.ClearPlaybackOverride(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.SubmitRoutedSequence(t.Context(), "", "allowed", [32]byte{}, prepare); !errors.Is(err, ErrBusy) {
+		t.Fatalf("allowed trigger returned %v", err)
+	}
+}
+
 func TestRoutedSequenceFallbackAndReplayAcrossConnectivityChanges(t *testing.T) {
 	backends := sequenceCacheDriver{
 		"a": {engineBackend: newEngineBackend("a"), capabilities: []string{"set", "program", "raw-rgb"}},

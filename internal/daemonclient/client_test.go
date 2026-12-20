@@ -94,6 +94,23 @@ func TestAuthenticatedDialRejectsNonLoopbackResolution(t *testing.T) {
 	}
 }
 
+func TestPlaybackRequestsRejectInvalidLimitsLocally(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("invalid limit reached the daemon: %s", r.URL)
+	}))
+	defer server.Close()
+	client, err := New(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	for _, limit := range []int{-1, playback.MaxHistoryLimit + 1} {
+		if result, err := client.PlaybackRequests(t.Context(), limit); err == nil || result.Requests != nil {
+			t.Fatalf("limit %d: result=%v err=%v", limit, result, err)
+		}
+	}
+}
+
 func TestPlaybackRequestsAtMaxHistoryLimit(t *testing.T) {
 	serial := strings.Repeat("x", 128)
 	requestID := "req_9223372036854775807_" + strings.Repeat("a", 32)

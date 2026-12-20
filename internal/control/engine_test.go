@@ -817,6 +817,11 @@ func TestPlaybackPolicySuppressesAdmissionsAndTemporaryOverridesExpire(t *testin
 	if err != nil || len(requests) != 2 || requests[0].Decision != "allowed" || requests[1].Decision != "suppressed" {
 		t.Fatalf("bounded decision history=%+v err=%v", requests, err)
 	}
+	for _, limit := range []int{-1, playback.MaxHistoryLimit + 1} {
+		if rows, err := e.PlaybackRequests(limit); !errors.Is(err, ErrInvalid) || rows != nil {
+			t.Fatalf("limit %d returned %v, %v", limit, rows, err)
+		}
+	}
 	if _, err := e.ClearPlaybackOverride(); err != nil {
 		t.Fatal(err)
 	}

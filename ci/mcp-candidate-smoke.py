@@ -225,6 +225,7 @@ def smoke(binary, report, started, subcommand=()):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=Path)
+    parser.add_argument("--expected-version", help="require this exact MCP server version at initialization")
     parser.add_argument("--output", required=True, type=Path, help="new JSON report file; never overwritten")
     args = parser.parse_args()
     if args.output.exists() or args.output.is_symlink():
@@ -239,6 +240,9 @@ def main():
         require(binary.is_file(), "--binary must be an executable file")
         report["binary"] = {"path": str(binary), "sha256": hashlib.sha256(binary.read_bytes()).hexdigest()}
         smoke(binary, report, started)
+        if args.expected_version is not None:
+            require(report["initialize"]["server_info"].get("version") == args.expected_version,
+                    "MCP server version does not match the expected build")
         remaining(started + TOTAL_SECONDS)
         report["status"] = "PASS"
     except Exception as error:

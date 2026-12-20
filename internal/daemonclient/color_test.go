@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/b1ug/nb1/internal/colorinput"
@@ -163,10 +164,14 @@ func TestColorClientUnsupportedAndRedirectNeverFallback(t *testing.T) {
 }
 
 func TestColorClientPreservesCallerDeadlineWithoutRetry(t *testing.T) {
+	// Cancel the actual HTTP request only after the handler receives it.
+	active, stopActive := context.WithCancel(t.Context())
+	defer stopActive()
 	var calls int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(&calls, 1)
 		_, _ = io.Copy(io.Discard, r.Body)
+		stopActive()
 		select {
 		case <-r.Context().Done():
 		case <-time.After(time.Second):
@@ -181,13 +186,39 @@ func TestColorClientPreservesCallerDeadlineWithoutRetry(t *testing.T) {
 	cancelled, stop := context.WithCancel(context.Background())
 	stop()
 	if _, err := client.ResolveColor(cancelled, json.RawMessage(`"green"`)); !errors.Is(err, context.Canceled) || atomic.LoadInt32(&calls) != 0 {
-		t.Fatalf("cancelled request contacted daemon: %v calls=%d", err, calls)
+		t.Fatalf("cancelled request contacted daemon: %v calls=%d", err, atomic.LoadInt32(&calls))
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
-	defer cancel()
 	started := time.Now()
-	_, err = client.ResolveColor(ctx, json.RawMessage(`"green"`))
-	if !errors.Is(err, context.DeadlineExceeded) || time.Since(started) > time.Second || atomic.LoadInt32(&calls) != 1 {
-		t.Fatalf("caller deadline lost or retried: %v calls=%d", err, calls)
+	_, err = client.ResolveColor(active, json.RawMessage(`"green"`))
+	if !errors.Is(err, context.Canceled) || time.Since(started) > time.Second || atomic.LoadInt32(&calls) != 1 {
+		t.Fatalf("cancellation after dispatch: %v calls=%d", err, atomic.LoadInt32(&calls))
 	}
+
+	// Test the real client's transport deadline without a race with TCP setup.
+	synctest.Test(t, func(t *testing.T) {
+		client, err := New(DefaultEndpoint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer client.Close()
+		const budget = 25 * time.Millisecond
+		start := time.Now()
+		ctx, cancel := context.WithTimeout(t.Context(), budget)
+		defer cancel()
+		attempts := 0
+		client.http.Transport = lightRoundTripper(func(r *http.Request) (*http.Response, error) {
+			attempts++
+			_ = r.Body.Close()
+			deadline, ok := r.Context().Deadline()
+			if !ok || !deadline.Equal(start.Add(budget)) || r.Context().Err() != nil {
+				return nil, errors.New("expected a live request with the caller's deadline")
+			}
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		})
+		_, err = client.ResolveColor(ctx, json.RawMessage(`"green"`))
+		if !errors.Is(err, context.DeadlineExceeded) || attempts != 1 || time.Since(start) != budget {
+			t.Fatalf("caller deadline lost or retried: %v calls=%d elapsed=%v", err, attempts, time.Since(start))
+		}
+	})
 }

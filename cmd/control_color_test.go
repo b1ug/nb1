@@ -204,25 +204,35 @@ func TestControlColorOldDaemonNoFallbackAndTimeout(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { atomic.AddInt32(&calls, 1); w.WriteHeader(status) }))
 		output, err := executeColorCommand(context.Background(), "--endpoint", server.URL, "--lock-dir", blockedLockDir, "color", "green")
 		if err == nil || output != "" || !strings.Contains(err.Error(), "color_resolution_unsupported") || atomic.LoadInt32(&calls) != 1 {
-			t.Fatalf("unsupported daemon retried or fell back: %s %v calls=%d", output, err, calls)
+			t.Fatalf("unsupported daemon retried or fell back: %s %v calls=%d", output, err, atomic.LoadInt32(&calls))
 		}
 		server.Close()
 	}
+	// Exercise both sides of dispatch without requiring loopback setup
+	// to finish within the caller's 25 ms budget.
+	active, stopActive := context.WithCancel(t.Context())
+	defer stopActive()
 	var calls int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(&calls, 1)
 		_, _ = io.Copy(io.Discard, r.Body)
+		stopActive()
 		select {
 		case <-r.Context().Done():
 		case <-time.After(time.Second):
 		}
 	}))
 	defer server.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Millisecond)
 	defer cancel()
+	<-ctx.Done()
 	output, err := executeColorCommand(ctx, "--timeout", "1s", "--endpoint", server.URL, "color", "green")
-	if !errors.Is(err, context.DeadlineExceeded) || output != "" || atomic.LoadInt32(&calls) != 1 {
-		t.Fatalf("caller deadline lost or retried: %s %v calls=%d", output, err, calls)
+	if !errors.Is(err, context.DeadlineExceeded) || output != "" || atomic.LoadInt32(&calls) != 0 {
+		t.Fatalf("deadline before dispatch: %s %v calls=%d", output, err, atomic.LoadInt32(&calls))
+	}
+	output, err = executeColorCommand(active, "--timeout", "1s", "--endpoint", server.URL, "color", "green")
+	if !errors.Is(err, context.Canceled) || output != "" || atomic.LoadInt32(&calls) != 1 {
+		t.Fatalf("cancellation after dispatch: %s %v calls=%d", output, err, atomic.LoadInt32(&calls))
 	}
 	cancelled, stop := context.WithCancel(context.Background())
 	stop()

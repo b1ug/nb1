@@ -89,6 +89,15 @@ func collect(parent context.Context, options Options, build Build, now func() ti
 		return Report{}, fmt.Errorf("--endpoint must be a local loopback HTTP address, such as %s", daemonclient.DefaultEndpoint)
 	}
 	defer client.Close()
+	return collectReport(parent, options, build, now, client)
+}
+
+type daemonReader interface {
+	Health(context.Context) (daemonclient.Health, error)
+	Devices(context.Context) ([]control.DeviceState, error)
+}
+
+func collectReport(parent context.Context, options Options, build Build, now func() time.Time, client daemonReader) (Report, error) {
 	ctx, cancel := context.WithTimeout(parent, Budget)
 	defer cancel()
 	report := Report{SchemaVersion: 1, Status: "ok", Build: build,

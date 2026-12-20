@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -78,6 +79,69 @@ func TestLoopbackAPIClientSendsOnlyItsConfiguredCredential(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestDaemonSnapshotsRequireCompleteHTTPResponses(t *testing.T) {
+	for _, path := range []string{"/healthz", "/v1/devices"} {
+		for _, tc := range []struct {
+			name   string
+			status int
+			suffix string
+			cut    bool
+			valid  bool
+		}{
+			{"complete with extension", 200, " \n", false, true},
+			{"partial HTTP status", 206, "", false, false},
+			{"incomplete body", 200, "", true, false},
+			{"second JSON value", 200, "\n{}", false, false},
+			{"oversized padding", 200, strings.Repeat(" ", 2<<20), false, false},
+		} {
+			t.Run(path+"/"+tc.name, func(t *testing.T) {
+				payload := `{"status":"ok","api_version":"v1","extension":true}`
+				if path == "/v1/devices" {
+					payload = `[{"serial":"20000001","connection":"online","extension":true}]`
+				}
+				payload += tc.suffix
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method != http.MethodGet || r.URL.Path != path {
+						t.Errorf("unexpected request %s %s", r.Method, r.URL)
+					}
+					w.Header().Set("Content-Type", "application/json")
+					if tc.cut {
+						w.Header().Set("Content-Length", fmt.Sprint(len(payload)+10))
+					}
+					w.WriteHeader(tc.status)
+					_, _ = io.WriteString(w, payload)
+				}))
+				defer server.Close()
+				client, err := New(server.URL)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer client.Close()
+				var got bool
+				if path == "/healthz" {
+					health, e := client.Health(t.Context())
+					err = e
+					got = health.Status == "ok"
+				} else {
+					devices, e := client.Devices(t.Context())
+					err = e
+					got = len(devices) == 1 && devices[0].Serial == "20000001"
+				}
+				if tc.valid {
+					if err != nil || !got {
+						t.Fatalf("valid snapshot lost: got=%t err=%v", got, err)
+					}
+					return
+				}
+				var decode *DecodeError
+				if got || !errors.As(err, &decode) || decode.Status != tc.status {
+					t.Fatalf("expected no snapshot and a response error, got=%t err=%v", got, err)
+				}
+			})
+		}
 	}
 }
 

@@ -11,10 +11,12 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode"
 
 	"github.com/b1ug/nb1/internal/control"
+	"github.com/b1ug/nb1/internal/daemonclient"
 )
 
 var testTime = time.Date(2026, 11, 9, 1, 2, 3, 0, time.UTC)
@@ -170,32 +172,102 @@ func TestHealthVersionAndInvalidDeviceResponses(t *testing.T) {
 func TestBudgetIncludesUnresponsiveHealthAndDeviceRead(t *testing.T) {
 	for _, slowPath := range []string{"/healthz", "/v1/devices"} {
 		t.Run(slowPath, func(t *testing.T) {
-			var requests int32
+			// Cancel at the selected handler. A short wall-clock deadline could
+			// expire before loopback dispatch and never exercise this path.
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				atomic.AddInt32(&requests, 1)
+				requests.Add(1)
 				if r.Method != http.MethodGet {
 					t.Errorf("unexpected mutation: %s", r.Method)
 				}
 				if r.URL.Path == slowPath {
+					cancel()
 					<-r.Context().Done()
 					return
 				}
 				io.WriteString(w, `{"status":"ok","api_version":"v1"}`)
 			}))
 			defer server.Close()
-			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-			defer cancel()
 			started := time.Now()
 			report, err := collect(ctx, Options{Endpoint: server.URL, Serial: "target"}, testBuild(), func() time.Time { return testTime })
 			if err != nil || report.Status != "attention" || time.Since(started) > time.Second {
 				t.Fatalf("unbounded probe: %+v %v", report, err)
 			}
 			expected := int32(1)
+			want := "daemon_unavailable"
 			if slowPath == "/v1/devices" {
 				expected = 2
+				want = "device_list_unavailable"
 			}
-			if atomic.LoadInt32(&requests) != expected {
-				t.Fatalf("unexpected retry count: %d", requests)
+			if requests.Load() != expected || len(report.Issues) != 1 || report.Issues[0].Code != want || !strings.Contains(report.Daemon.Error, context.Canceled.Error()) {
+				t.Fatalf("requests=%d issues=%+v daemon=%+v", requests.Load(), report.Issues, report.Daemon)
+			}
+		})
+	}
+}
+
+func TestCanceledProbeBeforeDispatch(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("canceled probe reached %s", r.URL)
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	report, err := Collect(ctx, Options{Endpoint: server.URL}, testBuild())
+	if err != nil || report.Status != "attention" || report.Daemon.HTTPResponse != "unconfirmed" || !strings.Contains(report.Daemon.Error, context.Canceled.Error()) || len(report.Issues) != 1 || report.Issues[0].Code != "daemon_unavailable" {
+		t.Fatalf("canceled probe: daemon=%+v issues=%+v err=%v", report.Daemon, report.Issues, err)
+	}
+}
+
+// Split one deadline across both reads without relying on OS scheduling.
+type delayedDaemon struct {
+	healthDelay              time.Duration
+	healthCalls, deviceCalls int
+}
+
+func (d *delayedDaemon) Health(ctx context.Context) (daemonclient.Health, error) {
+	d.healthCalls++
+	select {
+	case <-time.After(d.healthDelay):
+		return daemonclient.Health{Status: "ok", APIVersion: "v1"}, nil
+	case <-ctx.Done():
+		return daemonclient.Health{}, ctx.Err()
+	}
+}
+
+func (d *delayedDaemon) Devices(ctx context.Context) ([]control.DeviceState, error) {
+	d.deviceCalls++
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestDoctorSharesOneDeadlineAcrossBothReads(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		parent, budget time.Duration
+	}{
+		{"caller deadline", 50 * time.Millisecond, 50 * time.Millisecond},
+		{"doctor deadline", 10 * time.Second, 3 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, blockHealth := range []bool{true, false} {
+				synctest.Test(t, func(t *testing.T) {
+					ctx, cancel := context.WithTimeout(t.Context(), tc.parent)
+					defer cancel()
+					reader := &delayedDaemon{healthDelay: tc.budget / 2}
+					want, reads := "device_list_unavailable", 1
+					if blockHealth {
+						reader.healthDelay = 2 * tc.budget
+						want, reads = "daemon_unavailable", 0
+					}
+					start := time.Now()
+					report, err := collectReport(ctx, Options{}, testBuild(), time.Now, reader)
+					if err != nil || time.Since(start) != tc.budget || reader.healthCalls != 1 || reader.deviceCalls != reads || report.Status != "attention" || len(report.Issues) != 1 || report.Issues[0].Code != want || report.Daemon.Error != context.DeadlineExceeded.Error() {
+						t.Fatalf("elapsed=%v reads=%+v daemon=%+v issues=%+v err=%v", time.Since(start), reader, report.Daemon, report.Issues, err)
+					}
+				})
 			}
 		})
 	}

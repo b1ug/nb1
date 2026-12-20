@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/b1ug/nb1/internal/buildmeta"
 	"github.com/b1ug/nb1/internal/control"
 	"github.com/b1ug/nb1/internal/flashreset"
 	"github.com/b1ug/nb1/internal/httpapi"
@@ -142,100 +142,74 @@ func TestSequenceRoutingDefaultAndFallback(t *testing.T) {
 	}
 }
 
-func TestSequenceAPIWelcomeDirectory(t *testing.T) {
-	oldGitCommit, oldGitSummary := buildmeta.GitCommit, buildmeta.GitSummary
-	buildmeta.GitCommit, buildmeta.GitSummary = "test-source-commit", "v0.1.4-test"
-	t.Cleanup(func() {
-		buildmeta.GitCommit, buildmeta.GitSummary = oldGitCommit, oldGitSummary
-	})
-	server, _ := routedSequenceServer(t, []string{"20000001", "20000002"}, routedSequenceDriver{
-		"20000001": &sequenceRouteBackend{},
-	}, "20000001", false)
-	response, err := http.Get(server.URL + "/")
-	if err != nil {
-		t.Fatal(err)
+func TestSequenceAPIWelcomeIsMinimal(t *testing.T) {
+	// Any attempt to consult device state panics on this service.
+	before := time.Now().UTC().Truncate(time.Second)
+	handler := httpapi.New(noPreviewIO{}, httpapi.WithSequenceAPI(), httpapi.WithServiceVersion("v0.2.0"))
+	response := previewRequest(handler, http.MethodGet, "/", "")
+	var got map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &got); response.Code != http.StatusOK || err != nil {
+		t.Fatalf("GET /: HTTP %d %s (%v)", response.Code, response.Body.String(), err)
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		t.Fatalf("GET /: HTTP %d", response.StatusCode)
+	start, ok := got["started_at"].(string)
+	startedAt, err := time.Parse(time.RFC3339, start)
+	if !ok || err != nil || startedAt.UTC().Format(time.RFC3339) != start || startedAt.Before(before) || startedAt.After(time.Now()) {
+		t.Fatalf("invalid started_at: %v", got["started_at"])
 	}
-	var welcome struct {
-		Service        string `json:"service"`
-		Status         string `json:"status"`
-		ConsoleName    string `json:"console_name"`
-		ConsoleURL     string `json:"console_url"`
-		DefaultDevice  string `json:"default_device"`
-		DeviceFallback string `json:"device_fallback"`
-		Build          struct {
-			Version  string `json:"version"`
-			Revision string `json:"revision"`
-			Modified string `json:"modified"`
-		} `json:"build"`
-		Endpoints []struct {
-			Method string `json:"method"`
-			Path   string `json:"path"`
-		} `json:"endpoints"`
+	uptime, ok := got["uptime_seconds"].(float64)
+	if !ok || uptime < 0 || uptime != float64(int64(uptime)) {
+		t.Fatalf("invalid uptime_seconds: %v", got["uptime_seconds"])
 	}
-	if err := json.NewDecoder(response.Body).Decode(&welcome); err != nil {
-		t.Fatal(err)
+	delete(got, "started_at")
+	delete(got, "uptime_seconds")
+	want := map[string]any{
+		"service": "nb1", "tagline": "A little light goes a long way.", "version": "v0.2.0",
+		"status": "running", "api_profile": "sequence-v1", "api_version": "v1",
+		"console_name": "nb1 Workbench", "console_url": "/demo/", "health_url": "/healthz",
 	}
-	if welcome.Service != "nb1" || welcome.Status != "running" || welcome.ConsoleName != "nb1 Workbench" || welcome.ConsoleURL != "/demo/" {
-		t.Fatalf("unexpected welcome: %+v", welcome)
+	if !maps.Equal(got, want) {
+		t.Fatalf("unexpected welcome fields: %v", got)
 	}
-	if welcome.DefaultDevice != "20000001" || welcome.DeviceFallback != "error" {
-		t.Fatalf("unexpected routing directory: default=%q fallback=%q", welcome.DefaultDevice, welcome.DeviceFallback)
-	}
-	if welcome.Build.Version == "" {
-		t.Fatalf("missing build version: %+v", welcome.Build)
-	}
-	if welcome.Build.Version != "v0.1.4-test" {
-		t.Fatalf("welcome build version = %q, want injected release version", welcome.Build.Version)
-	}
-	if len(welcome.Endpoints) != 26 {
-		t.Fatalf("directory has %d endpoints, want 26", len(welcome.Endpoints))
-	}
-	want := map[string]bool{
-		"GET /": true, "GET /v1/triggers": true, "GET /v1/triggers/check": true,
-		"POST /v1/jobs": true, "GET /v1/devices/{serial}": true,
-		"GET /v1/devices/{serial}/flash/reset-ticket": true,
-		"POST /v1/devices/{serial}/flash/reset":       true,
-		"GET /v1/playback":                            true,
-		"GET /v1/playback/requests":                   true,
-		"POST /v1/playback/override":                  true,
-		"DELETE /v1/playback/override":                true,
-		"PUT /v1/colors/resolve":                      true,
-	}
-	for _, endpoint := range welcome.Endpoints {
-		delete(want, endpoint.Method+" "+endpoint.Path)
-	}
-	if len(want) != 0 {
-		t.Fatalf("missing directory endpoints: %v", want)
-	}
-	response, err = http.Post(server.URL+"/", "application/json", strings.NewReader(`{}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if response.StatusCode != http.StatusMethodNotAllowed {
-		t.Fatalf("POST /: HTTP %d, want 405", response.StatusCode)
-	}
-	response.Body.Close()
-	for _, target := range []string{server.URL + "/?unexpected=1", server.URL + "/"} {
-		var body io.Reader
-		if target == server.URL+"/" {
-			body = strings.NewReader(`{}`)
+	for _, tc := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{http.MethodPost, "/", `{}`, http.StatusMethodNotAllowed},
+		{http.MethodGet, "/?unexpected=1", "", http.StatusBadRequest},
+		{http.MethodGet, "/?", "", http.StatusBadRequest},
+		{http.MethodGet, "/", `{}`, http.StatusBadRequest},
+	} {
+		response := previewRequest(handler, tc.method, tc.path, tc.body)
+		if response.Code != tc.want {
+			t.Fatalf("%s %s: HTTP %d, want %d", tc.method, tc.path, response.Code, tc.want)
 		}
-		request, err := http.NewRequest(http.MethodGet, target, body)
-		if err != nil {
-			t.Fatal(err)
+	}
+}
+
+func TestSequenceAPIWelcomeHonorsLocalToken(t *testing.T) {
+	const token = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	handler := httpapi.New(noPreviewIO{}, httpapi.WithSequenceAPI(), httpapi.WithLocalProtection(func(next http.Handler) http.Handler {
+		return remoteaccess.ProtectLocal(token, next)
+	}))
+	if response := previewRequest(handler, http.MethodGet, "/", ""); response.Code != http.StatusUnauthorized {
+		t.Fatalf("GET / without token returned HTTP %d", response.Code)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	var fields map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &fields); response.Code != http.StatusOK || err != nil {
+		t.Fatalf("GET / with token: HTTP %d %s (%v)", response.Code, response.Body.String(), err)
+	}
+	for _, key := range []string{"console_url", "console_name"} {
+		if _, exists := fields[key]; exists {
+			t.Fatalf("token-protected listener advertised unavailable Workbench via %s", key)
 		}
-		response, err = http.DefaultClient.Do(request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if response.StatusCode != http.StatusBadRequest {
-			t.Fatalf("GET %s: HTTP %d, want 400", request.URL, response.StatusCode)
-		}
-		response.Body.Close()
+	}
+	if fields["service"] != "nb1" || fields["status"] != "running" || fields["health_url"] != "/healthz" {
+		t.Fatalf("missing basic service metadata: %v", fields)
 	}
 }
 

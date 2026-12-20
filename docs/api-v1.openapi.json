@@ -4,7 +4,7 @@
   "info": {
     "title": "nb1 API v1",
     "version": "1.0.0-dev",
-    "description": "Implementation contract for the sequence-v1 daemon in this source checkout. GET / returns runtime build identity and endpoint discovery. The API includes daemon-side target selection, named triggers, trigger checks, device-guarded Job cancellation and serial-targeted Flash preset reset. x-source lists route and implementation files. Examples use software fixtures or sample metadata. JSON request bodies are bounded to 1 MiB. The runtime rejects duplicate fields, unknown fields, explicit null, invalid Unicode, and unsupported number spellings. Cross-field execution budgets are validated by the core. Persistent Playback admission policy, temporary daemon-memory overrides and bounded in-memory policy history are part of the current API."
+    "description": "Implementation contract for the sequence-v1 daemon in this source checkout. GET / returns basic daemon identity, version, uptime and links to the health check and Workbench. The API includes daemon-side target selection, named triggers, trigger checks, device-guarded Job cancellation and serial-targeted Flash preset reset. x-source lists route and implementation files. Examples use software fixtures or sample metadata. JSON request bodies are bounded to 1 MiB. The runtime rejects duplicate fields, unknown fields, explicit null, invalid Unicode, and unsupported number spellings. Cross-field execution budgets are validated by the core. Persistent Playback admission policy, temporary daemon-memory overrides and bounded in-memory policy history are part of the current API."
   },
   "servers": [
     {
@@ -133,14 +133,14 @@
     "/": {
       "get": {
         "operationId": "getWelcome",
-        "summary": "Discover the running nb1 service and its HTTP API",
-        "description": "Returns this executable's build identity, selected API profile, endpoint directory, configured default device and cached device states. It performs no USB query. The embedded browser console is named nb1 Workbench and currently remains at `/demo/`; that console route is not an API endpoint.",
+        "summary": "Identify the local nb1 service",
+        "description": "Reports the daemon version, startup time in UTC, uptime in whole seconds, status and API identity. It links to the health check and the embedded Workbench. Local API authentication hides the Workbench link. This response does not read device state.",
         "tags": [
           "Runtime"
         ],
         "responses": {
           "200": {
-            "description": "Service welcome, API directory and cached status",
+            "description": "Local service welcome",
             "content": {
               "application/json": {
                 "schema": {
@@ -148,192 +148,19 @@
                 },
                 "examples": {
                   "local_service": {
-                    "summary": "Versioned local daemon response",
+                    "summary": "Local daemon welcome",
                     "value": {
                       "service": "nb1",
-                      "welcome": "Welcome to nb1, the local blink(1) control service.",
+                      "tagline": "A little light goes a long way.",
+                      "version": "v0.1.5-0.20261113183718-1234567890ab",
                       "status": "running",
-                      "build": {
-                        "version": "v0.1.3+dirty",
-                        "revision": "48895be5babc11d6f3b2a7ab16e316bd564e726e",
-                        "modified": "true"
-                      },
+                      "started_at": "2026-11-29T16:00:00Z",
+                      "uptime_seconds": 1827,
                       "api_profile": "sequence-v1",
                       "api_version": "v1",
                       "console_name": "nb1 Workbench",
                       "console_url": "/demo/",
-                      "health_url": "/healthz",
-                      "device_state_source": "cached",
-                      "device_summary": {
-                        "configured": 2,
-                        "online": 1,
-                        "not_online": 1
-                      },
-                      "default_device": "20005601",
-                      "device_fallback": "error",
-                      "devices": [
-                        {
-                          "serial": "20005601",
-                          "product": "blink(1) mk2",
-                          "firmware": 204,
-                          "connection": "online",
-                          "capabilities": [
-                            "set",
-                            "sequence",
-                            "cancel",
-                            "hold",
-                            "observe",
-                            "raw-rgb",
-                            "mk2-basic"
-                          ],
-                          "queue_depth": 0,
-                          "observed": {
-                            "led1": "#000000",
-                            "led2": "#000000",
-                            "sampled_at": "2026-11-21T09:30:15.254739Z"
-                          }
-                        },
-                        {
-                          "serial": "20006105",
-                          "connection": "offline",
-                          "queue_depth": 0,
-                          "last_error": "device offline: serial 20006105 has 0 matching interfaces",
-                          "observed": null
-                        }
-                      ],
-                      "endpoints": [
-                        {
-                          "method": "GET",
-                          "path": "/",
-                          "description": "Service welcome, build version, API directory, default device and cached device status."
-                        },
-                        {
-                          "method": "GET",
-                          "path": "/healthz",
-                          "description": "Confirm the local HTTP service is responding."
-                        },
-                        {
-                          "method": "GET",
-                          "path": "/v1/presence",
-                          "description": "Identify the service and API version; this does not query devices."
-                        },
-                        {
-                          "method": "GET",
-                          "path": "/v1/service-status",
-                          "description": "Read service status and configured/online device counts."
-                        },
-                        {
-                          "method": "GET",
-                          "path": "/v1/transport-metrics",
-                          "description": "Read accumulated host-side device I/O call and retry counts."
-                        },
-                        {
-                          "method": "GET",
-                          "path": "/v1/devices",
-                          "description": "List configured blink(1) devices and their cached status."
-                        },
-                        {
-                          "method": "GET",
-                          "path": "/v1/devices/{serial}",
-                          "description": "Read one configured blink(1) device and its cached status."
-                        },
-                        {
-                          "method": "GET",
-                          "path": "/v1/devices/{serial}/flash/reset-ticket",
-                          "description": "Issue a one-use ticket for a guarded Flash reset on a supported device."
-                        },
-                        {
-                          "method": "POST",
-                          "path": "/v1/devices/{serial}/flash/reset",
-                          "description": "Reset the supported device's startup Flash preset."
-                        },
-                        {
-                          "method": "POST",
-                          "path": "/v1/preview",
-                          "description": "Validate and compile an Action, Sequence, or saved Pattern without playing it."
-                        },
-                        {
-                          "method": "POST",
-                          "path": "/v1/jobs",
-                          "description": "Submit a Sequence Job. Omit serial to use the configured default; provide it to target a specific device."
-                        },
-                        {
-                          "method": "GET",
-                          "path": "/v1/playback",
-                          "description": "Read the effective Playback policy and temporary override."
-                        },
-                        {
-                          "method": "GET",
-                          "path": "/v1/playback/requests",
-                          "description": "Read bounded in-memory Playback policy decisions."
-                        },
-                        {
-                          "method": "POST",
-                          "path": "/v1/playback/override",
-                          "description": "Temporarily suppress or permit new Playback requests."
-                        },
-                        {
-                          "method": "DELETE",
-                          "path": "/v1/playback/override",
-                          "description": "Clear the temporary Playback override."
-                        },
-                        {
-                          "method": "GET",
-                          "path": "/v1/jobs/{job_id}",
-                          "description": "Read the current in-memory status of a Sequence Job."
-                        },
-                        {
-                          "method": "POST",
-                          "path": "/v1/jobs/{job_id}/cancel",
-                          "description": "Request cancellation of a Sequence Job."
-                        },
-                        {
-                          "method": "GET",
-                          "path": "/v1/colors",
-                          "description": "List named colors saved in the local library."
-                        },
-                        {
-                          "method": "PUT",
-                          "path": "/v1/colors/{name}",
-                          "description": "Save or replace a named color in the local library."
-                        },
-                        {
-                          "method": "PUT",
-                          "path": "/v1/colors/resolve",
-                          "description": "Save or replace the named color whose name is the literal 'resolve'."
-                        },
-                        {
-                          "method": "POST",
-                          "path": "/v1/colors/resolve",
-                          "description": "Resolve a CSS name, hex value, RGB, or HSV color input."
-                        },
-                        {
-                          "method": "GET",
-                          "path": "/v1/patterns",
-                          "description": "List saved Patterns available to the Sequence API."
-                        },
-                        {
-                          "method": "GET",
-                          "path": "/v1/patterns/{id}",
-                          "description": "Read one saved Pattern."
-                        },
-                        {
-                          "method": "PUT",
-                          "path": "/v1/patterns/{id}",
-                          "description": "Save or replace a Pattern in the local library."
-                        },
-                        {
-                          "method": "GET",
-                          "path": "/v1/triggers",
-                          "description": "List local trigger names and their Pattern/device bindings."
-                        },
-                        {
-                          "method": "GET",
-                          "path": "/v1/triggers/check",
-                          "description": "Check saved trigger bindings against the Pattern library and managed devices."
-                        }
-                      ],
-                      "generated_at": "2026-11-21T09:30:15.437970Z"
+                      "health_url": "/healthz"
                     }
                   }
                 }
@@ -6576,176 +6403,47 @@
           }
         ]
       },
-      "RootBuild": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "version",
-          "modified"
-        ],
-        "properties": {
-          "version": {
-            "type": "string",
-            "description": "Build identity from this executable; a local source build may include +dirty."
-          },
-          "revision": {
-            "type": "string",
-            "description": "Full VCS revision when available."
-          },
-          "modified": {
-            "type": "string",
-            "enum": [
-              "true",
-              "false",
-              "unknown"
-            ]
-          }
-        }
-      },
-      "RootDeviceSummary": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "configured",
-          "online",
-          "not_online"
-        ],
-        "properties": {
-          "configured": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "online": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "not_online": {
-            "type": "integer",
-            "minimum": 0
-          }
-        }
-      },
-      "RootDevice": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "serial",
-          "connection",
-          "queue_depth",
-          "observed"
-        ],
-        "properties": {
-          "serial": {
-            "$ref": "#/components/schemas/Serial"
-          },
-          "product": {
-            "type": "string"
-          },
-          "firmware": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "connection": {
-            "type": "string",
-            "enum": [
-              "connecting",
-              "online",
-              "busy",
-              "offline",
-              "error",
-              "closing",
-              "closed"
-            ]
-          },
-          "capabilities": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "active_job": {
-            "$ref": "#/components/schemas/ID"
-          },
-          "queue_depth": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "last_error": {
-            "type": "string",
-            "description": "Last cached local connection error, when present."
-          },
-          "observed": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Observation"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
-      "RootEndpoint": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "method",
-          "path",
-          "description"
-        ],
-        "properties": {
-          "method": {
-            "type": "string",
-            "enum": [
-              "GET",
-              "POST",
-              "PUT",
-              "DELETE"
-            ]
-          },
-          "path": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          }
-        }
-      },
       "RootWelcome": {
         "type": "object",
         "additionalProperties": false,
         "required": [
           "service",
-          "welcome",
+          "tagline",
+          "version",
           "status",
-          "build",
+          "started_at",
+          "uptime_seconds",
           "api_profile",
           "api_version",
-          "console_name",
-          "console_url",
-          "health_url",
-          "device_state_source",
-          "device_summary",
-          "device_fallback",
-          "devices",
-          "endpoints",
-          "generated_at"
+          "health_url"
         ],
         "properties": {
           "service": {
             "type": "string",
             "const": "nb1"
           },
-          "welcome": {
-            "type": "string"
+          "tagline": {
+            "type": "string",
+            "description": "Short nb1 product tagline."
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Version of the running nb1 executable, as reported by nb1 version --json. Source builds can report an embedded Go pseudo-version."
           },
           "status": {
             "type": "string",
             "const": "running"
           },
-          "build": {
-            "$ref": "#/components/schemas/RootBuild"
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC startup time of this daemon's HTTP service, at second precision."
+          },
+          "uptime_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Whole seconds elapsed since started_at, measured by the daemon's monotonic clock."
           },
           "api_profile": {
             "type": "string",
@@ -6766,40 +6464,15 @@
           "health_url": {
             "type": "string",
             "const": "/healthz"
-          },
-          "device_state_source": {
-            "type": "string",
-            "const": "cached"
-          },
-          "device_summary": {
-            "$ref": "#/components/schemas/RootDeviceSummary"
-          },
-          "default_device": {
-            "$ref": "#/components/schemas/Serial"
-          },
-          "device_fallback": {
-            "type": "string",
-            "enum": [
-              "error",
-              "single_online"
-            ]
-          },
-          "devices": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RootDevice"
-            }
-          },
-          "endpoints": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RootEndpoint"
-            }
-          },
-          "generated_at": {
-            "type": "string",
-            "format": "date-time"
           }
+        },
+        "dependentRequired": {
+          "console_name": [
+            "console_url"
+          ],
+          "console_url": [
+            "console_name"
+          ]
         }
       },
       "FlashResetRequest": {

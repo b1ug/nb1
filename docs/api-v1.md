@@ -1,6 +1,6 @@
 # API v1 implementation
 
-This page documents the daemon’s sequence-v1 HTTP contract and the matching `nb1 control` operations. `GET /` identifies the running executable and lists its live route profile; `api_version` identifies the wire contract, while `build.version` identifies the binary.
+This page documents the daemon’s sequence-v1 HTTP contract and the matching `nb1 control` operations. `GET /` identifies the running local service and its API profile. Use `nb1 version --json` for full metadata from the installed executable.
 
 The [OpenAPI 3.1 contract](api-v1.openapi.json) describes the current HTTP operations, request and response schemas, constraints and software-fixture examples. The valid saved-color name `resolve` has a concrete PUT operation alongside POST color resolution.
 
@@ -154,7 +154,13 @@ Action/Sequence run; it does not replay an uncertain daemon submission.
 
 These operations are the current runtime's API v1 route table. Success bodies are the values described below, without a surrounding `result` wrapper. They use JSON with `Cache-Control: no-store`. Preview compiles and optionally checks cached capabilities; it never starts playback.
 
-`GET /` returns a JSON welcome and discovery document with the executable version, API profile, endpoint directory, configured default device and cached device states. This is a snapshot; it performs no USB I/O. The page at `console_url` is the embedded **nb1 Workbench**, currently served at `/demo/`. `/demo/` is a browser console/static-resource route, not an HTTP API endpoint. Use `GET /healthz` for a minimal liveness check and `/v1/service-status` for cached device counts.
+`GET /` reports the service identity, a short tagline, the running nb1 version, and the API profile and version. The `version` field matches `nb1 version --json` from that executable. Released binaries show their release tag. Source builds use the embedded Go module version when available.
+
+`started_at` records when the daemon initialized its HTTP service in UTC RFC 3339 format at second precision. `uptime_seconds` counts whole seconds from that same start using elapsed time. Both refer to the current daemon process and reset on restart.
+
+The links lead to `/demo/` and `/healthz`. The response reads no device state. When the local token is enabled, this route requires authentication and omits the Workbench fields.
+
+Use `GET /v1/service-status` for cached device counts and `GET /v1/devices` for details. Default selection and fallback come from the local [routing configuration](trigger-routing.md). The [OpenAPI contract](api-v1.openapi.json) lists the supported routes.
 
 ### Common request rules
 
@@ -172,7 +178,7 @@ These operations are the current runtime's API v1 route table. Success bodies ar
 
 | Request | Required input | Optional input / omission default | Success |
 | --- | --- | --- | --- |
-| `GET /` | No body or query. | None. | `200`, service/build identity, current API directory and cached device summary. |
+| `GET /` | No body or query. | None. | `200`, short local service welcome and links. |
 | `POST /v1/preview` | Exactly one of `action`, `sequence`, `pattern_id`. | `serial`: omitted means compile without a device check. | `200`, Preview object. |
 | `POST /v1/jobs` | Exactly one of `action`, `sequence`, `pattern_id`, `trigger`. | `serial`: omitted delegates target selection to the daemon. `id`: omitted or `""` generates an ID. `policy`: omitted means `reject`. | `202` for new acceptance; `200` for matching replay. Both return a Job and `Location: /v1/jobs/{id}`. |
 | `GET /v1/playback` | No body or query. | None. | `200`, effective Playback Status, persistent mode, reason, evaluation time and optional temporary override. |

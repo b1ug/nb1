@@ -47,23 +47,7 @@ func resolvedVersionFields(fields versionFields, build doctor.Build) versionFiel
 	if strings.TrimSpace(fields.gitCommit) == "" && build.Revision != "" {
 		fields.gitCommit = build.Revision + dirty
 	}
-	if strings.TrimSpace(fields.gitSummary) == "" {
-		switch {
-		case build.Revision != "":
-			revision := build.Revision
-			if len(revision) > 12 {
-				revision = revision[:12]
-			}
-			fields.gitSummary = "candidate-" + revision + dirty
-		case build.Main.Version != "" && build.Main.Version != "(devel)":
-			fields.gitSummary = build.Main.Version
-			if dirty != "" && !strings.HasSuffix(fields.gitSummary, "-dirty") && !strings.HasSuffix(fields.gitSummary, "+dirty") {
-				fields.gitSummary += dirty
-			}
-		default:
-			fields.gitSummary = "development"
-		}
-	}
+	fields.gitSummary = build.Version(fields.gitSummary)
 	return fields
 }
 

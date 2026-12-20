@@ -32,7 +32,9 @@ func TestVersionMetadataFallbacks(t *testing.T) {
 	}{
 		{"plain source build", doctor.Build{Revision: revision, Modified: "false"}, "candidate-1234567890ab", revision},
 		{"modified source build", doctor.Build{Revision: revision, Modified: "true"}, "candidate-1234567890ab-dirty", revision + "-dirty"},
-		{"Go-derived pseudo version remains a source candidate", doctor.Build{Revision: revision, Modified: "true", Main: doctor.Module{Version: "v0.0.2-0.20261113183718-1234567890ab+dirty"}}, "candidate-1234567890ab-dirty", revision + "-dirty"},
+		{"clean Go pseudo version", doctor.Build{Revision: revision, Modified: "false", Main: doctor.Module{Version: "v0.1.5-0.20261113183718-1234567890ab", Source: "module"}}, "v0.1.5-0.20261113183718-1234567890ab", revision},
+		{"modified Go pseudo version", doctor.Build{Revision: revision, Modified: "true", Main: doctor.Module{Version: "v0.1.5-0.20261113183718-1234567890ab+dirty", Source: "module"}}, "v0.1.5-0.20261113183718-1234567890ab+dirty", revision + "-dirty"},
+		{"tagged source build", doctor.Build{Revision: revision, Modified: "false", Main: doctor.Module{Version: "v0.1.4", Source: "module"}}, "v0.1.4", revision},
 		{"installed module", doctor.Build{Main: doctor.Module{Version: "v1.2.3", Source: "module"}, Modified: "false"}, "v1.2.3", ""},
 		{"modified module", doctor.Build{Main: doctor.Module{Version: "v1.2.3", Source: "module"}, Modified: "true"}, "v1.2.3-dirty", ""},
 		{"existing module dirty marker is not duplicated", doctor.Build{Main: doctor.Module{Version: "v1.2.3+dirty", Source: "module"}, Modified: "true"}, "v1.2.3+dirty", ""},

@@ -30,6 +30,32 @@ type Build struct {
 	Dependencies       []Module `json:"dependencies"`
 }
 
+// Version resolves the executable version used by the CLI and the local HTTP welcome.
+func (build Build) Version(gitSummary string) string {
+	if strings.TrimSpace(gitSummary) != "" {
+		return gitSummary
+	}
+	dirty := ""
+	if build.Modified == "true" {
+		dirty = "-dirty"
+	}
+	version := build.Main.Version
+	if version != "" && version != "(devel)" {
+		if dirty != "" && !strings.HasSuffix(version, "-dirty") && !strings.HasSuffix(version, "+dirty") {
+			version += dirty
+		}
+		return version
+	}
+	if build.Revision != "" {
+		revision := build.Revision
+		if len(revision) > 12 {
+			revision = revision[:12]
+		}
+		return "candidate-" + revision + dirty
+	}
+	return "development"
+}
+
 // ReadBuild reports the modules embedded in this executable, not go.mod from
 // the current directory. Local replacement paths and arbitrary build settings
 // are deliberately omitted. nativeHIDSupported must be a non-I/O build check.

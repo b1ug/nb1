@@ -18,6 +18,7 @@ import (
 	"github.com/b1ug/nb1/internal/appconfig"
 	"github.com/b1ug/nb1/internal/control"
 	"github.com/b1ug/nb1/internal/devicebackend"
+	"github.com/b1ug/nb1/internal/doctor"
 	"github.com/b1ug/nb1/internal/httpapi"
 	"github.com/b1ug/nb1/internal/ownership"
 	"github.com/b1ug/nb1/internal/remoteaccess"
@@ -131,8 +132,10 @@ func newServerCommand() *cobra.Command {
 				recorder.SetInstance(engine.Instance().DaemonInstanceID)
 				transportTraceBuildStamp(recorder)
 			}
+			version := doctor.ReadBuild(false).Version(config.GitSummary)
 			return serveRuntimeWithTrace(ctx, listener, engine, cmd.OutOrStdout(), shutdownTimeout, recorder, remote, localToken,
 				httpapi.WithSequenceAPI(), httpapi.WithLibraryDirectory(libraryDir),
+				httpapi.WithServiceVersion(version),
 				httpapi.WithSequenceRouting(defaultSerial, settings.Server.DefaultDeviceFallback == "single_online", libraryDir))
 		},
 	}

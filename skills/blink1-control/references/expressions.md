@@ -1,6 +1,6 @@
 # Expressions and field lookup
 
-Use the running MCP tool schema or installed CLI help first. This compact reference travels with the Skill; read the matching [v0.1.1 API reference](https://github.com/b1ug/nb1/blob/v0.1.1/docs/api-v1.md) or [OpenAPI](https://github.com/b1ug/nb1/blob/v0.1.1/docs/api-v1.openapi.json) only for exact ranges or more complex input. These links document the v0.1.1 field definitions. Starting with v0.1.3, configure local MCP clients to launch the installed `nb1` executable with `mcp` as its first argument.
+Use the running MCP tool schema or installed CLI help first. For exact ranges or more complex input, read the [v0.1.4 API reference](https://github.com/b1ug/nb1/blob/v0.1.4/docs/api-v1.md) or [OpenAPI](https://github.com/b1ug/nb1/blob/v0.1.4/docs/api-v1.openapi.json) for that release. Playback policy requires a newer daemon. Starting with v0.1.3, configure local MCP clients to launch the installed `nb1` executable with `mcp` as its first argument.
 
 ## Action, Sequence and request envelope
 
@@ -71,6 +71,7 @@ Interval Sequences require `initial` with physical LED 1/2 targets. Every Step k
 
 ## Error routing
 
+- For HTTP 423 with `playback_suppressed`, report that the new Job did not start. The daemon drops the request and will never replay it. Skip lookup and retry for this refusal. Preserve the original ID for recovery when the outcome is uncertain.
 - `invalid_request`: inspect the schema/input; do not blindly retry unchanged JSON.
 - `device_busy`: the selected device is busy. If the user asks to play next and interrupt current playback, use `policy: preempt` on a supporting daemon. Use `queue` when the user wants to wait. For a stop-only request, cancel the original Job and follow its ID through cleanup.
 - `queue_full` or `preemption_pending`: the new Job was rejected. Check the active and accepted Jobs before making another scheduling decision.

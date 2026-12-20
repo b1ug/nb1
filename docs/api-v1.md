@@ -2,6 +2,8 @@
 
 This page documents the daemon’s sequence-v1 HTTP contract and the matching `nb1 control` operations. `GET /` identifies the running executable and lists its live route profile; `api_version` identifies the wire contract, while `build.version` identifies the binary.
 
+This page follows the source tree. The [v0.1.4 API](https://github.com/b1ug/nb1/blob/v0.1.4/docs/api-v1.md) supports per-device queues and preemption. It lacks the `/v1/playback` routes and rejects the `playback` configuration section. Its welcome response may report `development` or omit routes. See [upgrade and rollback](install.md#trying-this-branch-and-rolling-back).
+
 The [OpenAPI 3.1 contract](api-v1.openapi.json) describes the current HTTP operations, request and response schemas, constraints and software-fixture examples. The valid saved-color name `resolve` has a concrete PUT operation alongside POST color resolution.
 
 ## User configuration
@@ -176,8 +178,8 @@ These operations are the current runtime's API v1 route table. Success bodies ar
 | `POST /v1/preview` | Exactly one of `action`, `sequence`, `pattern_id`. | `serial`: omitted means compile without a device check. | `200`, Preview object. |
 | `POST /v1/jobs` | Exactly one of `action`, `sequence`, `pattern_id`, `trigger`. | `serial`: omitted delegates target selection to the daemon. `id`: omitted or `""` generates an ID. `policy`: omitted means `reject`. | `202` for new acceptance; `200` for matching replay. Both return a Job and `Location: /v1/jobs/{id}`. |
 | `GET /v1/playback` | No body or query. | None. | `200`, effective Playback Status, persistent mode, reason, evaluation time and optional temporary override. |
-| `GET /v1/playback/requests` | No body. | `limit`: omitted uses `playback.history_limit`; larger values are clamped to that configured limit. | `200`, newest-first in-memory Playback policy decisions. |
-| `POST /v1/playback/override` | `mode`: `suppress` or `permit`; `duration_ms`: integer 1–2,592,000,000. | None. | `200`, updated Playback Status. The new override replaces any active override. |
+| `GET /v1/playback/requests` | No body. | One `limit` from 1 to 10,000. Omission uses `playback.history_limit`. Valid values above the configured limit are clamped to it. | `200`, newest-first in-memory Playback policy decisions. |
+| `POST /v1/playback/override` | `mode`: `suppress` or `permit`; `duration_ms`: integer 1–2,592,000,000. No query parameters. | None. | `200`, updated Playback Status. The new override replaces any active override. |
 | `DELETE /v1/playback/override` | No body or query. | None. | `200`, Playback Status after clearing the override. |
 | `GET /v1/jobs/{id}` | Job ID in the path; no body. | None. | `200`, Job object, including when that Job failed. |
 | `POST /v1/jobs/{id}/cancel` | Job ID in the path; no body. | Query `serial`: require the accepted Job's serial to match. Omit it for ID-only cancellation. | `202` while cancellation remains in progress; `200` when already terminal or cancelled before execution. Returns the current Job. |
@@ -218,14 +220,14 @@ For example, if A is playing and B and C are waiting, submitting D with `preempt
 
 A missed host interval deadline fails the current Job and stops further target writes for that Job. The worker requests off and reads the device state. If both operations succeed, the device stays online and the next queued Job can run. A device I/O or cleanup failure still takes the handle offline and fails affected waiting Jobs.
 
-Each device has room for eight waiting Jobs by default, including a waiting preemption. A full queue rejects new waiting Jobs. While a preemption is pending, a second preemption is rejected before it can affect playback. Use a stable ID to retry after a lost response. A matching replay never triggers a second interruption.
+Each device has room for eight waiting Jobs by default, including a waiting preemption. A full queue rejects new waiting Jobs. While a preemption is pending, a second preemption is rejected before it can affect playback. After a lost response, query the original Job ID on the same daemon. Do not automatically resubmit. A matching replay while the record is retained never triggers a second interruption.
 
 ```sh
 nb1 control run 20000001 notice.json --policy queue --id notice-1
 nb1 control emit build.failed --policy preempt --id build-42
 ```
 
-`--policy` is a daemon option. Direct USB execution has no shared Job queue. Released v0.1.3 accepts Job requests with the policy field omitted. Explicit policies require a build containing this feature.
+`--policy` is a daemon option. Direct USB execution has no shared Job queue. Omit the field with v0.1.3. The v0.1.4 daemon supports all three busy policies. On this branch, the [playback schedule](playback-policy.md) also applies to new Jobs under every busy policy. An existing queued Job can start after a window closes.
 
 ### Preview and Job responses
 

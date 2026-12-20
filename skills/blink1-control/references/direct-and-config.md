@@ -17,6 +17,8 @@ Direct mode has no total deadline unless `--timeout` is explicitly supplied. A d
 
 Inspect the command exit status and JSON `mode`, `job` and `engine_closed`. `engine_closed` alone proves neither success nor an extinguished light. A successful `hold` leaves its final color. When no trustworthy result exists, report uncertainty: do not query a different daemon or automatically execute again.
 
+On versions with playback policy, direct execution checks the persistent policy in its selected profile. It has no access to a running daemon's temporary override or decision history. Legacy USB commands can bypass daemon policy. Keep daemon-backed requests on their original endpoint.
+
 ## Locate configuration without USB
 
 ```sh

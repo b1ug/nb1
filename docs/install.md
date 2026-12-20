@@ -1,18 +1,20 @@
-# Install and use nb1 v0.1.3
+# Install and use nb1 v0.1.4
 
 [简体中文](install.zh-CN.md)
 
-Download the matching executable from [nb1 v0.1.3](https://github.com/b1ug/nb1/releases/tag/v0.1.3). The CLI, local server, MCP and embedded Nightlab workbench are one `nb1` executable. Prebuilt executables need no Go or Node.js installation, and the embedded page needs no browser WebHID permission.
+Download the matching executable from [nb1 v0.1.4](https://github.com/b1ug/nb1/releases/tag/v0.1.4). The CLI, local server, MCP and embedded Nightlab workbench are one `nb1` executable. Prebuilt executables need no Go or Node.js installation, and the embedded page needs no browser WebHID permission.
+
+The v0.1.4 release offers 12 MCP tools, [Trigger routing](trigger-routing.md), per-device queues and preemption. Jobs reject a busy device by default. Choose `--policy queue` to wait or `--policy preempt` to interrupt the current Job and play next. The [v0.1.4 API reference](https://github.com/b1ug/nb1/blob/v0.1.4/docs/api-v1.md) covers the released interfaces.
 
 ## Choose and verify a download
 
 | Computer | nb1 archive |
 | --- | --- |
-| Apple Silicon Mac | `nb1-v0.1.3-darwin-arm64.tar.gz` |
-| Intel Mac | `nb1-v0.1.3-darwin-amd64.tar.gz` |
-| Linux arm64 | `nb1-v0.1.3-linux-arm64.tar.gz` |
-| Linux amd64 | `nb1-v0.1.3-linux-amd64.tar.gz` |
-| Windows amd64 | `nb1-v0.1.3-windows-amd64.zip` |
+| Apple Silicon Mac | `nb1-v0.1.4-darwin-arm64.tar.gz` |
+| Intel Mac | `nb1-v0.1.4-darwin-amd64.tar.gz` |
+| Linux arm64 | `nb1-v0.1.4-linux-arm64.tar.gz` |
+| Linux amd64 | `nb1-v0.1.4-linux-amd64.tar.gz` |
+| Windows amd64 | `nb1-v0.1.4-windows-amd64.zip` |
 
 The prebuilt executable requires macOS 15.0 or later on Mac and glibc 2.38 or later on Linux. The same requirements apply to `nb1 mcp`. The macOS downloads are not Developer ID notarized.
 
@@ -21,7 +23,7 @@ These binary requirements are separate from source compatibility and do not guar
 Download the selected archive, `release.json` and the global `SHA256SUMS` from the same release. Compare the archive's complete SHA-256 and exact filename with that manifest. For example, on an Apple Silicon Mac:
 
 ```sh
-shasum -a 256 nb1-v0.1.3-darwin-arm64.tar.gz
+shasum -a 256 nb1-v0.1.4-darwin-arm64.tar.gz
 ```
 
 Linux can use `sha256sum`; Windows PowerShell can use `Get-FileHash -Algorithm SHA256`. The global manifest also lists other platform archives, so checking every line requires downloading every listed file. Checksums detect inconsistency, not independent origin; obtain the archive and expected manifest from the trusted release page.
@@ -29,9 +31,9 @@ Linux can use `sha256sum`; Windows PowerShell can use `Get-FileHash -Algorithm S
 Unpack the CLI archive into its own new directory. The archive contains the executable, license notices, a short README, build identity and an inner checksum manifest. On macOS:
 
 ```sh
-mkdir nb1-v0.1.3
-tar -xzf nb1-v0.1.3-darwin-arm64.tar.gz -C nb1-v0.1.3
-cd nb1-v0.1.3
+mkdir nb1-v0.1.4
+tar -xzf nb1-v0.1.4-darwin-arm64.tar.gz -C nb1-v0.1.4
+cd nb1-v0.1.4
 shasum -a 256 -c SHA256SUMS
 ./nb1 version --json
 ```
@@ -69,7 +71,7 @@ The browser talks to the same daemon as HTTP CLI and MCP clients. Its HTTP statu
 
 Use Ctrl-C to request foreground-server shutdown. Do not start a second owner for the same lamp while the current controller is still cleaning up. A standalone browser WebHID tool owns USB separately; disconnect it before handing the lamp to nb1.
 
-With several configured lights, the Workbench lists them by serial and starts with the first online target. It shows the count and the selected serial. Refresh keeps the selected light. If that serial goes offline or disappears from the configuration, choose another target explicitly to play there.
+With several configured lights, the Workbench selects the first online device in serial order, or the first configured serial if all are offline. It shows the count and selected serial. The in-page Refresh button keeps your choice. Reloading the page computes the default again. If the chosen serial goes offline or disappears from the configuration, select another device explicitly to play there.
 
 ## Use the CLI or explicit direct mode
 
@@ -83,7 +85,7 @@ In another terminal, save an expression as `action.json`:
 ./nb1 control run DEVICE_SERIAL action.json --wait
 ```
 
-Use `./nb1 control preview action.json` only when you want a plan without playback. CLI results are JSON on stdout; diagnostics go to stderr. If an accepted response is lost, preserve the original Job ID and endpoint and query it instead of submitting new playback. The [API reference](api-v1.md) describes required fields, defaults, errors and recovery.
+Use `./nb1 control preview action.json` only when you want a plan without playback. CLI results are JSON on stdout; diagnostics go to stderr. If an accepted response is lost, preserve the original Job ID and endpoint and query it instead of submitting new playback. The [v0.1.4 API reference](https://github.com/b1ug/nb1/blob/v0.1.4/docs/api-v1.md) describes required fields, defaults, errors and recovery.
 
 CLI help and application-generated diagnostics remain English under English, Chinese and other locale settings. The Web workbench has its own language switch. Terminal colors follow the destination stream: any nonempty `NO_COLOR` disables all ANSI styling, including `yes`. `CLICOLOR=0` disables ordinary color; use `CLICOLOR_FORCE=1` or `true` to force color when `NO_COLOR` is unset. Force values follow Go's boolean parsing: `false`, `0` and invalid values such as `2` use ordinary terminal rules. A pipe or `TERM=dumb` otherwise uses plain text. JSON output stays unstyled.
 
@@ -119,6 +121,14 @@ To stop it while retaining login configuration, use `service stop`. To remove th
 
 For a manually unpacked upgrade, retain the old directory, verify and unpack the new version into a different directory, then explicitly uninstall the old managed service with `--stop` and install the chosen executable. Keep the same profile and device selection. Do not delete a directory still referenced by a service. For Homebrew, use `brew upgrade b1ug/tap/nb1`, then explicitly stop/start a managed daemon when ready. The default service binding follows the stable `opt/nb1/bin/nb1` entry; an explicit `--binary` remains fixed. Follow the [tap lifecycle instructions](https://github.com/b1ug/homebrew-tap#upgrade-and-remove). Services are managed with `nb1 service`, not `brew services`.
 
+## Trying this branch and rolling back
+
+[Playback schedules](playback-policy.md) and four additional MCP tools are available in this source tree. **v0.1.4 rejects profiles containing `playback`.** Keep the original executable and profile together for rollback.
+
+1. Use `nb1 config path` with the daemon's profile selection. Back up that file if it exists. Test changes on a copy selected with `--config`. If you keep using a profile without `playback`, the new daemon allows playback at all hours by default.
+2. Stop the old daemon before starting the new one with the same devices and endpoint. Check the executable with `nb1 version --json`. Check the running daemon separately with `GET /` and `nb1 playback status`. On v0.1.4, the welcome page may report `development` and omit routes. Check that your MCP client uses the matching executable or HTTPS endpoint and discovers 16 tools.
+3. To roll back, stop the new daemon, restore the original profile and start v0.1.4 with its previous arguments. Restore the MCP client command if you changed it. Check `nb1 control devices` and confirm that MCP lists 12 tools. A daemon restart clears temporary overrides, decision history and Job records. Keep any uncertain playback outcome unresolved and avoid automatic resubmission.
+
 ## Configuration, MCP and the Skill
 
 `./nb1 config path`, `config init` and `config show` locate, create and inspect the selected profile without USB. The profile defaults to `~/.config/nb1/config.yaml` on macOS/Linux, following an absolute `XDG_CONFIG_HOME` when set; Windows uses its native application configuration directory. Local colors and Patterns stay on the computer, independent of device RAM or Flash.
@@ -141,6 +151,6 @@ For local authentication, add `--token-file PATH`. A client on another computer 
 
 ### Add the optional Skill
 
-Unpack `blink1-control-v0.1.3.zip` into a new `blink1-control` folder and copy that folder to the project's `.agents/skills/`. Keep `SKILL.md`, `agents/` and `references/` together. [Agent setup](agent-guide.md)
+Unpack `blink1-control-v0.1.4.zip` into a new `blink1-control` folder and copy that folder to the project's `.agents/skills/`. Keep `SKILL.md`, `agents/` and `references/` together. [Agent setup](agent-guide.md)
 
-The release provides the current Action/Sequence, Job and computer-side library contract. Use a named Trigger to play a saved Pattern. The daemon can resolve an omitted serial and records the selected device on the Job. Editable multi-format directories, public queue/preemption and new device-native deployment APIs remain planned. [Trigger configuration and target selection](trigger-routing.md) [Development candidate installation](candidate-install.md) documents CI suites marked `release:false`; those artifacts are not interchangeable with this tagged release contract.
+[Development candidate installation](candidate-install.md) covers separate CI suites marked `release:false`. Keep the CLI, MCP and Skill from the same distribution.

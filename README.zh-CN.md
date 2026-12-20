@@ -6,7 +6,9 @@
 
 通过 CLI、本机 HTTP、MCP 或内嵌 Web 控制 blink(1)。高级 Action 在 nb1 内编译为低级 Sequence，并交给同一设备 worker 执行。
 
-[安装 nb1 v0.1.3](docs/install.zh-CN.md)：下载并核验程序，启动本机 server，再打开它内嵌的调试器。这个程序也提供 `nb1 mcp`，Agent Skill 可按需单独下载。[开发候选](docs/candidate-install.zh-CN.md)保留独立的安装约定。[公开 Homebrew tap](https://github.com/b1ug/homebrew-tap) 用 `brew install b1ug/tap/nb1` 从源码构建当前已发布的 Formula，实际版本以 `nb1 version` 为准。[双语文档站](https://b1ug.github.io/nb1-guide/zh/)提供安装说明与示例。
+[安装 nb1 v0.1.4](docs/install.zh-CN.md) 后，同一个程序提供 CLI、daemon、内嵌工作台和 `nb1 mcp`。Agent Skill 可按需单独下载。使用 Homebrew 时，运行 `brew install b1ug/tap/nb1`，再用 `nb1 version` 核对 [tap](https://github.com/b1ug/homebrew-tap) 安装的实际版本。[双语文档站](https://b1ug.github.io/nb1-guide/zh/)提供使用示例。
+
+**正式版与开发分支。** v0.1.4 支持按设备排队、抢占，提供 12 个 MCP 工具。当前分支新增[播放时段与临时覆盖](docs/playback-policy.zh-CN.md)，MCP 工具增至 16 个。这些新增功能尚未发布。修改配置前请先阅读[升级与回退说明](docs/install.zh-CN.md#试用当前分支与回退)。[开发候选](docs/candidate-install.zh-CN.md)有独立的安装步骤。
 
 nb1 实现 API v1，源码验证与机器当前安装版本分别记录。同一个可执行文件可以作为 CLI，也可以前台运行 daemon：
 
@@ -14,7 +16,7 @@ nb1 实现 API v1，源码验证与机器当前安装版本分别记录。同一
 nb1 server --devices DEVICE_SERIAL
 ```
 
-打开 `http://127.0.0.1:5885/demo/` 使用双语 Nightlab 调试器。页面已内嵌，无需 Node 服务、单独安装 Web 或浏览器 WebHID 授权。Play 直接校验并播放当前草稿，Preview 可选；打开页面不会自动播放。v0.1.3 的默认端口是 5885，v0.1.2 的默认端口是 8931。若配置文件或已安装的服务指定了端口，升级后请继续使用该端口。server 启动时会打印实际地址。
+打开 `http://127.0.0.1:5885/demo/` 使用双语 Nightlab 调试器。页面已内嵌，无需 Node 服务、单独安装 Web 或浏览器 WebHID 授权。Play 直接校验并播放当前草稿，Preview 可选；打开页面不会自动播放。从 v0.1.3 起默认端口为 5885，v0.1.2 的默认端口是 8931。若配置文件或已安装的服务指定了端口，升级后请继续使用该端口。server 启动时会打印实际地址。
 
 通过 CLI 播放时，将请求保存在 `action.json`：
 
@@ -57,9 +59,10 @@ macOS/Linux 的配置与本机颜色／Pattern 作品库使用 `$XDG_CONFIG_HOME
 
 ## 文档与入口
 
+- [OpenAPI 3.1](docs/api-v1.openapi.json) 描述当前分支的 HTTP 接口。
 - [API v1](docs/api-v1.md)：Action、Sequence、Job、颜色、本机 Pattern 和资源限制。
 - [统一术语](docs/api-v1-terminology.md)：各入口共用的概念。
-- 本机 Agent 可运行 `nb1 mcp`，另一台电脑的 Agent 可通过可选的 HTTPS `/mcp` 访问同一个 daemon。[十二个 MCP 工具](adapters/mcp/README.md) · [跨机接入](docs/remote-access.zh-CN.md)
+- 本机 Agent 可运行 `nb1 mcp`，另一台电脑的 Agent 可通过可选的 HTTPS `/mcp` 访问同一个 daemon。[MCP 工具清单](adapters/mcp/README.md#tools) · [跨机接入](docs/remote-access.zh-CN.md)
 - [Agent Skill](skills/blink1-control/SKILL.md)、[安装与使用](docs/agent-guide.zh-CN.md)和 [llms.txt](llms.txt)：Agent 的选择、跟踪和恢复指南。
 - [Codex 回合通知](examples/command-notify/CODEX.zh-CN.md)：可选的 notify／Stop 接入，默认预览，通过本机 daemon 播放，包含单次调用配置与软件验收记录。
 

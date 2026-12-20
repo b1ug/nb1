@@ -58,6 +58,77 @@ func sequenceControlJSON(w http.ResponseWriter, status int, value interface{}) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
+func TestPlaybackOverrideUncertaintyNeverRepeatsMutation(t *testing.T) {
+	t.Setenv("NB1_CONFIG", sequenceControlFile(t, "{}\n"))
+	for _, tc := range []struct {
+		name      string
+		args      []string
+		status    int
+		body      string
+		uncertain bool
+	}{
+		{"short suppression", []string{"suppress", "--for", "1h"}, 200, `{"mode":"always","timezone":"local","status":"suppressed","reason":"runtime_override_suppress","evaluated_at":"2026-01-01T00:00:00Z","override":{"mode":"suppress","expires_at":"2026-01-01T00:00:01Z"},"history_limit":100}`, true},
+		{"truncated clear", []string{"clear"}, 200, "{", true},
+		{"unsupported daemon", []string{"permit", "--for", "1h"}, 404, `{"error":{"code":"not_found","message":"unknown route"}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			cmd := newPlaybackCommand()
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			var output bytes.Buffer
+			cmd.SetOut(&output)
+			cmd.SetArgs(append([]string{"--endpoint", server.URL, "override"}, tc.args...))
+			err := cmd.Execute()
+			if err == nil || output.Len() != 0 || calls.Load() != 1 {
+				t.Fatalf("calls=%d output=%q err=%v", calls.Load(), output.String(), err)
+			}
+			if strings.Contains(err.Error(), "outcome unknown") != tc.uncertain ||
+				strings.Contains(err.Error(), "nb1 playback --endpoint "+server.URL+" status") != tc.uncertain {
+				t.Fatalf("unexpected recovery guidance: %v", err)
+			}
+		})
+	}
+}
+
+func TestPlaybackRequestsValidatesExplicitLimitBeforeHTTP(t *testing.T) {
+	t.Setenv("NB1_CONFIG", sequenceControlFile(t, "{}\n"))
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path != "/v1/playback/requests" || r.URL.RawQuery != "" {
+			t.Errorf("unexpected request %s", r.URL)
+		}
+		sequenceControlJSON(w, http.StatusOK, daemonclient.PlaybackRequests{Requests: []control.PlaybackRequest{}, Limit: 10})
+	}))
+	defer server.Close()
+	for _, limit := range []string{"-1", "0", "10001", ""} {
+		cmd := newPlaybackCommand()
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		var output bytes.Buffer
+		cmd.SetOut(&output)
+		args := []string{"--endpoint", server.URL, "requests"}
+		if limit != "" {
+			args = append(args, "--limit", limit)
+		}
+		cmd.SetArgs(args)
+		err := cmd.Execute()
+		if limit == "" {
+			if err != nil || calls.Load() != 1 || !json.Valid(output.Bytes()) {
+				t.Fatalf("omitted limit: calls=%d output=%q err=%v", calls.Load(), output.String(), err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "--limit") || calls.Load() != 0 || output.Len() != 0 {
+			t.Fatalf("limit %s: calls=%d output=%q err=%v", limit, calls.Load(), output.String(), err)
+		}
+	}
+}
+
 func TestSequenceControlV1RejectsInvalidFileBeforeHTTP(t *testing.T) {
 	var calls int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

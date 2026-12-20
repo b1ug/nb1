@@ -6,7 +6,9 @@
 
 Control blink(1) from a CLI, local HTTP, MCP or an embedded Web workbench. High-level Actions compile into low-level Sequences and use the same per-device worker.
 
-[Install nb1 v0.1.3](docs/install.md): download and verify the executable, start the local server, and open its embedded workbench. The same executable serves MCP through `nb1 mcp`. The Agent Skill is an optional download. [Development candidates](docs/candidate-install.md) have a separate installation contract. The public [Homebrew tap](https://github.com/b1ug/homebrew-tap) builds the currently published Formula with `brew install b1ug/tap/nb1`; check `nb1 version` for its actual version. Read the [bilingual documentation](https://b1ug.github.io/nb1-guide/) for setup and examples.
+[Install nb1 v0.1.4](docs/install.md) to use the CLI, daemon, embedded workbench and `nb1 mcp` from one executable. The Agent Skill is an optional download. For Homebrew, run `brew install b1ug/tap/nb1` and check `nb1 version` for the version installed by the [tap](https://github.com/b1ug/homebrew-tap). See the [bilingual guide](https://b1ug.github.io/nb1-guide/) for examples.
+
+**Release and source versions.** v0.1.4 includes per-device queues, preemption and 12 MCP tools. This branch adds [playback schedules and temporary overrides](docs/playback-policy.md), bringing the total to 16 tools. Those additions are unreleased. See [upgrade and rollback](docs/install.md#trying-this-branch-and-rolling-back) before changing your configuration. [Development candidates](docs/candidate-install.md) have separate installation instructions.
 
 nb1 implements API v1. Source validation and the version installed on a machine are tracked separately. Start an ordinary foreground daemon using the same executable as the CLI:
 
@@ -14,7 +16,7 @@ nb1 implements API v1. Source validation and the version installed on a machine 
 nb1 server --devices DEVICE_SERIAL
 ```
 
-Open `http://127.0.0.1:5885/demo/` to use the bilingual Nightlab workbench. It is embedded in nb1: no Node server, separate Web installation or browser WebHID permission is required. Play validates and sends the current draft directly; Preview is optional. Opening the page does not start playback. The v0.1.3 default is 5885. v0.1.2 used 8931. If your profile or installed service specifies a port, use that port after upgrading. The server prints its listening URL at startup.
+Open `http://127.0.0.1:5885/demo/` to use the bilingual Nightlab workbench. It is embedded in nb1: no Node server, separate Web installation or browser WebHID permission is required. Play validates and sends the current draft directly; Preview is optional. Opening the page does not start playback. The default port has been 5885 since v0.1.3. v0.1.2 used 8931. If your profile or installed service specifies a port, use that port after upgrading. The server prints its listening URL at startup.
 
 For CLI playback, put an expression in `action.json`:
 
@@ -69,7 +71,7 @@ Device locks follow the established native OS coordination policy. On macOS they
 
 Actions are `set`, `off`, `fade`, `blink`, `breathe`, `pulse`, `alternate`, `orbit` and `rainbow`. Colors accept names, Hex, RGB8, HSV/HSB and local `@name` references. Patterns are saved on the computer. For a persistent startup preset, open **Device Flash** in the embedded debugger or run `nb1 device reset SERIAL [off|rainbow|starlight|fireflies]` through the daemon. The default is Off. [Flash reset and supported firmware](docs/api-v1.md#device-flash-reset). [Device-native draft](docs/device-native-sequence.md)
 
-MCP provides 12 tools for this contract. The bilingual Web workbench is embedded at `/demo/`; opening or previewing does not play a Job. Building nb1 from source requires Go 1.25.8 or newer; release artifacts record the actual build toolchain and fixed dependencies. Prebuilt executables need no Go installation. The source floor reflects the selected dependencies; the device protocol and foundation libraries' own Go requirements are unchanged. The [nb1 Debugger](https://github.com/b1ug/nb1-debugger) supplies a verified static bundle embedded at `/demo/`. The [nb1 Guide](https://github.com/b1ug/nb1-guide) repository supplies the [English/Chinese documentation website](https://b1ug.github.io/nb1-guide/), which does not request device access. Separate [nb1 WebHID](https://github.com/b1ug/nb1-webhid) use WebHID directly; their workbench is a development preview and the Chrome reminder extension remains experimental. They require explicit device ownership handoff and are not installed by nb1. [Web components and build boundaries](docs/web-components.md)
+Building nb1 from source requires Go 1.25.8 or newer; release artifacts record the actual build toolchain and fixed dependencies. Prebuilt executables need no Go installation. The source floor reflects the selected dependencies; the device protocol and foundation libraries' own Go requirements are unchanged. The [nb1 Debugger](https://github.com/b1ug/nb1-debugger) supplies a verified static bundle embedded at `/demo/`. The [nb1 Guide](https://github.com/b1ug/nb1-guide) repository supplies the [English/Chinese documentation website](https://b1ug.github.io/nb1-guide/), which does not request device access. The [nb1 WebHID](https://github.com/b1ug/nb1-webhid) development preview and experimental Chrome reminder extension use WebHID directly. They require explicit device ownership handoff and are not installed by nb1. [Web components and build boundaries](docs/web-components.md)
 
 Software, physical USB and optical checks are distinct. Local MK2 results do not establish MK3, Linux/Windows USB or nonvolatile storage. A development commit does not imply a tag or Release.
 

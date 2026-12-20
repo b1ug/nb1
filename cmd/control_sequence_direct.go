@@ -106,11 +106,18 @@ func (options *sequenceControlFlags) runSequenceDirect(cmd *cobra.Command, expli
 		ctx, cancel = context.WithTimeout(signalCtx, options.timeout)
 		defer cancel()
 	}
-	if err := engine.Start(ctx); err != nil {
-		return err
-	}
 	result := sequenceDirectResult{Mode: "direct"}
-	_, runErr := waitSequenceDirectDevice(ctx, engine, serial)
+	var runErr error
+	// Starting a worker opens and reads the device. Skip that work while
+	// suppressed. SubmitSequence checks the policy again after connection.
+	if state := engine.PlaybackStatus(); state.Status == "suppressed" {
+		runErr = fmt.Errorf("%w: %s", control.ErrPlaybackSuppressed, state.Reason)
+	} else {
+		if err := engine.Start(ctx); err != nil {
+			return err
+		}
+		_, runErr = waitSequenceDirectDevice(ctx, engine, serial)
+	}
 	if runErr == nil {
 		job, _, submitErr := engine.SubmitSequence(ctx, serial, id, sha256.Sum256(canonical), func() (sequence.Sequence, error) { return compiled, nil })
 		runErr = submitErr

@@ -35,6 +35,12 @@ MCP `run_light` arguments, replacing the example serial and using a new ID for a
 {"serial":"DEVICE_SERIAL","id":"j_7K3XJNY9ZM","action":{"kind":"pulse","color":"lime","cycles":2}}
 ```
 
+## Playback policy
+
+Check installed support with `tools/list`. Use `get_playback_status` or `nb1 playback status` to inspect the current decision. `list_playback_requests` shows recent admission decisions. If the user asks to change the temporary policy, use `set_playback_override` or `clear_playback_override`. The override covers every managed light. Check status after an uncertain change before considering another request.
+
+HTTP 423 with `playback_suppressed` means the daemon rejected the new request and created no Job. Report that playback did not start. Skip Job lookup for that refusal and wait for a new user request. Never bypass suppression by changing the override or switching to USB. Previously accepted Jobs can still run.
+
 ## Recover and report
 
 A timeout or MCP closure does not cancel an accepted Job. After a lost/malformed response, query the original ID at the original endpoint; do not resubmit or change IDs. Without a known ID, report uncertainty rather than guessing one. A 404 does not prove nothing ran. Active records remain retained; terminal records default to 30 minutes/16,384 LRU entries. Reads do not renew expiry; eviction or restart can lose records earlier. Lost records require a new user decision before replay.

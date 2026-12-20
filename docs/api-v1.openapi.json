@@ -154,7 +154,7 @@
                       "welcome": "Welcome to nb1, the local blink(1) control service.",
                       "status": "running",
                       "build": {
-                        "version": "v0.1.3+dirty",
+                        "version": "candidate-48895be5babc-dirty",
                         "revision": "48895be5babc11d6f3b2a7ab16e316bd564e726e",
                         "modified": "true"
                       },

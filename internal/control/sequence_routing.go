@@ -19,6 +19,9 @@ type SequenceRoute struct {
 	UseSingleOnline bool
 }
 
+// Return the selected serial even when a managed device is unavailable. The
+// caller still needs its identity for policy decisions. An unresolved route
+// (missing binding, ambiguous fallback, etc.) has no selected serial.
 func (e *Engine) resolveSequenceTargetLocked(route SequenceRoute) (string, string, error) {
 	if route.Source == "" {
 		return route.Serial, "", nil // Explicit submissions use existing v1 errors.
@@ -39,7 +42,7 @@ func (e *Engine) resolveSequenceTargetLocked(route SequenceRoute) (string, strin
 		return route.Serial, route.Source, nil
 	}
 	if selected != nil && selected.state.Connection == "busy" {
-		return "", "", ErrBusy
+		return route.Serial, route.Source, ErrBusy
 	}
 	if route.Source == "default" && route.UseSingleOnline && (selected == nil || selected.state.Connection == "offline") {
 		var alternate string
@@ -59,5 +62,5 @@ func (e *Engine) resolveSequenceTargetLocked(route SequenceRoute) (string, strin
 	if selected == nil {
 		return "", "", fmt.Errorf("%w: %s", ErrSequenceTargetAbsent, route.Serial)
 	}
-	return "", "", fmt.Errorf("%w: %s", ErrSequenceTargetOffline, route.Serial)
+	return route.Serial, route.Source, fmt.Errorf("%w: %s", ErrSequenceTargetOffline, route.Serial)
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,9 +20,34 @@ import (
 
 	"github.com/1set/gut/ystring"
 	"github.com/b1ug/nb1/config"
+	"github.com/b1ug/nb1/internal/buildmeta"
 	"github.com/b1ug/nb1/internal/doctor"
+	"github.com/b1ug/nb1/internal/httpapi"
+	"github.com/b1ug/nb1/internal/mcpserver"
 	"github.com/spf13/cobra"
 )
+
+func TestDaemonAndMCPReportCLIVersion(t *testing.T) {
+	commit, summary := buildmeta.GitCommit, buildmeta.GitSummary
+	t.Cleanup(func() { buildmeta.GitCommit, buildmeta.GitSummary = commit, summary })
+	buildmeta.GitCommit = "1234567890abcdef1234567890abcdef12345678"
+	for _, linked := range []string{"", "v1.2.3-test"} {
+		buildmeta.GitSummary = linked
+		cli := resolvedVersionFields(versionFields{}, doctor.ReadBuild(false)).gitSummary
+		mcp := mcpserver.Version("")
+		recorder := httptest.NewRecorder()
+		httpapi.New(nil, httpapi.WithSequenceAPI()).ServeHTTP(recorder, httptest.NewRequest("GET", "http://127.0.0.1/", nil))
+		var welcome struct {
+			Build struct{ Version string }
+		}
+		if err := json.Unmarshal(recorder.Body.Bytes(), &welcome); err != nil {
+			t.Fatal(err)
+		}
+		if cli != mcp || cli != welcome.Build.Version || (linked != "" && cli != linked) || (linked == "" && !strings.HasPrefix(cli, "candidate-")) {
+			t.Errorf("linked %q: CLI=%q MCP=%q HTTP=%q", linked, cli, mcp, welcome.Build.Version)
+		}
+	}
+}
 
 func TestVersionMetadataFallbacks(t *testing.T) {
 	const revision = "1234567890abcdef1234567890abcdef12345678"

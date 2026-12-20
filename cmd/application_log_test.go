@@ -170,6 +170,40 @@ func (c *applicationFailingCore) Check(entry zapcore.Entry, checked *zapcore.Che
 func (c *applicationFailingCore) Write(zapcore.Entry, []zapcore.Field) error { return c.err }
 func (c *applicationFailingCore) Sync() error                                { return nil }
 
+func TestApplicationLoggerEncodesOnlyVisibleConsoleFieldsWithoutFile(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	for _, discard := range []bool{false, true} {
+		t.Run(fmt.Sprintf("discard=%t", discard), func(t *testing.T) {
+			var console bytes.Buffer
+			var output io.Writer = &console
+			want := 1
+			if discard {
+				output = io.Discard
+				want = 0
+			}
+			logger, err := newApplicationLogger(output, "", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			field := zap.Object("device", zapcore.ObjectMarshalerFunc(func(enc zapcore.ObjectEncoder) error {
+				calls++
+				enc.AddInt("reading", calls)
+				return nil
+			}))
+			logger.Desugar().Debug("filtered", field)
+			logger.SetLevel(zapcore.DebugLevel)
+			logger.Desugar().Debug("observed", field)
+			if calls != want {
+				t.Fatalf("field encoded %d times, want %d, output %q", calls, want, console.String())
+			}
+			if !discard && (!strings.Contains(console.String(), "reading:1") || strings.Contains(console.String(), "filtered")) {
+				t.Fatalf("unexpected dynamic-level output %q", console.String())
+			}
+		})
+	}
+}
+
 func TestApplicationLoggerInternalWriteErrorsUseCharm(t *testing.T) {
 	for _, policy := range []string{"plain", "force", "NO_COLOR overrides force"} {
 		t.Run(policy, func(t *testing.T) {
@@ -562,35 +596,35 @@ func TestApplicationLoggerConcurrentRecordsAndFileRotation(t *testing.T) {
 		logger.Infow(large, "record", record)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	var incomplete error
+	var backups []string
 	for {
-		backups, err := filepath.Glob(filepath.Join(filepath.Dir(filename), "rotating-*.jsonl.gz"))
+		// Lumberjack creates each .gz before compression starts and removes
+		// its source only after closing the gzip stream. Poll directory entries
+		// so a slow compressor doesn't make us inflate the first backup repeatedly.
+		backups, err = filepath.Glob(filepath.Join(directory, "rotating-*.jsonl.gz"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		complete := len(backups) >= 2
-		for _, name := range backups {
-			// A .gz path appears before asynchronous compression finishes.
-			// Read through EOF (including the gzip checksum) before accepting it.
-			data, err := readCompressedApplicationLog(name)
-			if err != nil {
-				incomplete = err
-				complete = false
-				break
-			}
-			var first map[string]any
-			err = json.NewDecoder(bytes.NewReader(data)).Decode(&first)
-			if err != nil || first["pid"] != float64(os.Getpid()) || first["level"] != "info" {
-				t.Fatalf("rotated file schema differs: %v", err)
-			}
+		pending, err := filepath.Glob(filepath.Join(directory, "rotating-*.jsonl"))
+		if err != nil {
+			t.Fatal(err)
 		}
-		if complete {
+		if len(backups) >= 2 && len(pending) == 0 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("two complete compressed backup files were not retained: %v", incomplete)
+			t.Fatalf("expected two complete compressed backups, got %v, pending %v", backups, pending)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+	for _, name := range backups {
+		first, err := readCompressedApplicationLog(name)
+		if err != nil {
+			t.Fatalf("read compressed backup %q: %v", name, err)
+		}
+		if first["pid"] != float64(os.Getpid()) || first["level"] != "info" || first["msg"] != large {
+			t.Fatalf("rotated file schema or message differs: %q", name)
+		}
 	}
 	stat, err := os.Stat(filename)
 	if err != nil || stat.Size() > 10*1024*1024 {
@@ -598,7 +632,7 @@ func TestApplicationLoggerConcurrentRecordsAndFileRotation(t *testing.T) {
 	}
 }
 
-func readCompressedApplicationLog(filename string) ([]byte, error) {
+func readCompressedApplicationLog(filename string) (map[string]any, error) {
 	file, err := os.Open(filename)
 	if err != nil {
 		return nil, err
@@ -609,5 +643,11 @@ func readCompressedApplicationLog(filename string) ([]byte, error) {
 		return nil, err
 	}
 	defer compressed.Close()
-	return io.ReadAll(compressed)
+	var first map[string]any
+	if err := json.NewDecoder(compressed).Decode(&first); err != nil {
+		return nil, err
+	}
+	// Read through EOF to check the entire gzip stream, including its checksum.
+	_, err = io.Copy(io.Discard, compressed)
+	return first, err
 }

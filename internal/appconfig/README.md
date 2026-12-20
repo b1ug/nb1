@@ -32,6 +32,11 @@ server:
 jobs:
   terminal_limit: 16384
   terminal_ttl: 30m
+playback:
+  mode: always
+  timezone: local
+  history_limit: 100
+  weekly: {}
 library_dir: ""
 ```
 
@@ -48,6 +53,11 @@ Both Job limits must be positive. `terminal_ttl` is a Go duration string, such a
 duration: the count limit can evict terminal Jobs sooner. Daemon restart also
 discards Jobs. An evicted ID can be accepted and executed again; these settings
 do not promise a guaranteed deduplication window.
+
+Profiles that omit `playback` continue to allow playback at all hours. Omitted
+`mode` and `timezone` default to `always` and `local`. Explicit empty strings
+are invalid. See [Playback policy](../../docs/playback-policy.md) for weekly
+windows and temporary daemon overrides.
 
 An empty `library_dir` uses the stable application directory's `library`
 subdirectory. An override must be absolute. The existing `libraryv1` store owns

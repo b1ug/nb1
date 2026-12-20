@@ -48,10 +48,16 @@ func newApplicationLogger(output io.Writer, file string, debug bool) (*hlog.Logg
 			// human core so the normal console remains concise.
 			zap.Fields(pid),
 			zap.WrapCore(func(fileCore zapcore.Core) zapcore.Core {
+				// hlog always installs its own console encoders, even for
+				// io.Discard. Keep their dynamic level, but without a file
+				// don't marshal fields a second time for an invisible sink.
 				console.enabled = fileCore
 				var human zapcore.Core = console
 				if debug {
 					human = console.With([]zapcore.Field{pid})
+				}
+				if file == "" {
+					return human
 				}
 				return zapcore.NewTee(fileCore, human)
 			}),
@@ -188,6 +194,9 @@ type charmFieldKey string
 func (key charmFieldKey) String() string { return string(key) }
 
 func (c *charmConsoleCore) Write(entry zapcore.Entry, fields []zapcore.Field) error {
+	if c.sink.writer.output == io.Discard {
+		return nil
+	}
 	encoder := zapcore.NewMapObjectEncoder()
 	for _, field := range c.fields {
 		field.AddTo(encoder)

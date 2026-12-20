@@ -203,13 +203,18 @@ func (e *Engine) submitSequence(ctx context.Context, requestedSerial, id string,
 		return SequenceJob{}, false, err
 	}
 	store := &e.sequenceJobs
-	serial, targetSource, err := e.resolveSequenceTargetLocked(route)
-	if err != nil {
-		return SequenceJob{}, false, err
+	serial, targetSource, routeErr := e.resolveSequenceTargetLocked(route)
+	if routeErr != nil && serial == "" {
+		return SequenceJob{}, false, routeErr
 	}
+	// Once the device is known, check suppression before availability, just
+	// as for an explicitly addressed submission. Never reroute a rejection.
 	now := e.now()
 	if err := e.requirePlaybackLocked("sequence", serial, "", id, now); err != nil {
 		return SequenceJob{}, false, err
+	}
+	if routeErr != nil {
+		return SequenceJob{}, false, routeErr
 	}
 	w, err := e.canAdmitLocked(serial, policy)
 	if err != nil {

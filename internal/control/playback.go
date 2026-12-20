@@ -125,19 +125,17 @@ func (e *Engine) ClearPlaybackOverride() (PlaybackState, error) {
 }
 
 func (e *Engine) PlaybackRequests(limit int) ([]PlaybackRequest, error) {
+	if limit < 0 || limit > playback.MaxHistoryLimit {
+		return nil, fmt.Errorf("%w: limit must be between 0 and %d (0 uses the configured limit)", ErrInvalid, playback.MaxHistoryLimit)
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if limit <= 0 {
-		limit = e.options.PlaybackPolicy.HistoryLimit
+	maximum := e.options.PlaybackPolicy.HistoryLimit
+	if maximum <= 0 {
+		maximum = playback.DefaultHistoryLimit
 	}
-	if limit <= 0 {
-		limit = playback.DefaultHistoryLimit
-	}
-	if limit > e.options.PlaybackPolicy.HistoryLimit && e.options.PlaybackPolicy.HistoryLimit > 0 {
-		limit = e.options.PlaybackPolicy.HistoryLimit
-	}
-	if limit > playback.MaxHistoryLimit {
-		return nil, fmt.Errorf("%w: limit must not exceed %d", ErrInvalid, playback.MaxHistoryLimit)
+	if limit == 0 || limit > maximum {
+		limit = maximum
 	}
 	start := len(e.playbackHistory) - limit
 	if start < 0 {

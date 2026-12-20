@@ -2,9 +2,9 @@
 
 The adapter exposes the nb1 API v1 through the official [Go MCP SDK](https://github.com/modelcontextprotocol/go-sdk), using JSON-RPC over stdio. It connects to a running local nb1 daemon over HTTP. The daemon selects devices, compiles Actions, executes Sequences, and stores local colors and Patterns.
 
-The v0.1.3 platform archive includes MCP in the `nb1` executable. For local stdio, configure the client to launch the executable with `mcp` as its first argument. If upgrading from a v0.1.2 `nb1-mcp` configuration, keep any existing flags after that argument. [Client setup and migration](../../docs/install.md#connect-a-local-mcp-client)
+The [v0.1.4 platform archive](https://github.com/b1ug/nb1/releases/tag/v0.1.4) includes MCP in the `nb1` executable. For local stdio, configure the client to launch the executable with `mcp` as its first argument. If upgrading from a v0.1.2 `nb1-mcp` configuration, keep any existing flags after that argument. [Client setup and migration](../../docs/install.md#connect-a-local-mcp-client)
 
-An agent on another machine can connect directly to the daemon’s HTTPS `/mcp` endpoint with a Bearer token. Both transports expose the same sixteen tools. [Remote setup](../../docs/remote-access.md)
+An agent on another machine can connect directly to the daemon’s HTTPS `/mcp` endpoint with a Bearer token. Both transports expose the same tools for a given build. [Remote setup](../../docs/remote-access.md)
 
 ## Build and run
 
@@ -21,15 +21,21 @@ The implementation uses the official `github.com/modelcontextprotocol/go-sdk v1.
 
 ## Tools
 
+v0.1.4 provides 12 tools. This branch adds four [playback policy](../../docs/playback-policy.md) tools for a total of 16. Check `tools/list` on the connected MCP server. For stdio, the four new tools also require a daemon that supports `/v1/playback`.
+
 | Tool | Arguments | HTTP operation |
 | --- | --- | --- |
 | `list_devices` | `{}` | `GET /v1/devices` |
+| `get_playback_status` | `{}` | `GET /v1/playback` |
+| `list_playback_requests` | Optional `limit` (1–10,000) | `GET /v1/playback/requests`, optionally with `?limit=…` |
+| `set_playback_override` | `mode` (`suppress` or `permit`), `duration_ms` (1–2,592,000,000) | `POST /v1/playback/override` |
+| `clear_playback_override` | `{}` | `DELETE /v1/playback/override` |
 | `get_device_state` | `serial` | `GET /v1/devices/{serial}` |
 | `resolve_color` | `color` | `POST /v1/colors/resolve` |
 | `preview_light` | One of `action`, `sequence`, `pattern_id`; optional `serial` | `POST /v1/preview` |
 | `run_light` | One of `action`, `sequence`, `pattern_id`, `trigger`; optional `id`, `serial` and `policy` | `POST /v1/jobs` |
 | `get_job` | `id` | `GET /v1/jobs/{id}` |
-| `cancel_job` | `id`, optional `serial` | `POST /v1/jobs/{id}/cancel`, with `?serial=…` for candidate device-guarded cancellation |
+| `cancel_job` | `id`, optional `serial` | `POST /v1/jobs/{id}/cancel`, with `?serial=…` for device-guarded cancellation |
 | `list_colors` | `{}` | `GET /v1/colors` |
 | `save_color` | `name`, `color` | `PUT /v1/colors/{name}` |
 | `list_patterns` | `{}` | `GET /v1/patterns` |
@@ -40,11 +46,11 @@ Tool schemas describe the same Action kinds, Sequence timing rules, and color fo
 
 Examples below show the arguments supplied to `tools/call`.
 
-On a daemon supporting playback policies, `run_light` accepts `"policy":"queue"` to wait in order, or `"policy":"preempt"` to interrupt the current Job on the selected light and run before its existing queue. Omitting the field uses the default busy rejection. After an uncertain submission, query the original Job ID.
+In v0.1.4 and on this branch, `run_light` accepts `"policy":"queue"` to wait in order, or `"policy":"preempt"` to interrupt the current Job on the selected light and run before its existing queue. Omitting the field uses the default busy rejection. After an uncertain submission, query the original Job ID.
 
 Preview is optional. `run_light` validates and submits the expression directly; it does not require a prior `preview_light` call. Use preview when you want to inspect the plan without playback.
 
-With the routing candidate, `{"trigger":"build.done"}` resolves through the daemon’s local mapping. The Job returns its final serial and the optional `target_source`. Provide an explicit serial with the published v0.1.2 daemon. [Candidate routing examples](../../docs/trigger-routing.md).
+With [Trigger routing](../../docs/trigger-routing.md), `{"trigger":"build.done"}` resolves through the daemon’s local mapping. The Job returns its final serial and the optional `target_source`. The v0.1.2 daemon requires an explicit serial and does not support Triggers.
 
 ```json
 {"name":"preview_light","arguments":{"action":{"kind":"blink","color":"lime","cycles":2}}}
@@ -86,6 +92,8 @@ Each tool returns matching JSON in `structuredContent` and its text fallback. Th
 
 `run_light` sends one submission. An omitted or empty `id` generates `j_` followed by ten random Crockford Base32 characters before that submission. Callers can supply their own ID before running a task. A lost or malformed acceptance response returns `isError:true`, the original ID and endpoint, and `error.outcome_unknown:true`. Use `get_job` for that same ID on that same endpoint. The adapter performs no submission retry.
 
+On this branch, `423 playback_suppressed` means the daemon declined new playback. It created no Job and will not replay the request. A temporary override affects all daemon clients and expires on restart. If setting or clearing an override returns `error.outcome_unknown: true`, check `get_playback_status` before making another change. Repeating a set restarts its duration.
+
 A definite API rejection preserves its error code and HTTP status. HTTP timeouts and MCP session closure leave accepted daemon Jobs under daemon control. Cancellation is a separate `cancel_job` operation; inspect `get_job` while status is `cancelling`.
 
 For guarded cancellation, send the accepted Job's `id` and `serial` to the same
@@ -98,6 +106,8 @@ Successful tool transport does not establish a successful lighting task. Inspect
 Local color and Pattern saves also send one PUT. A transport failure can leave their save outcome unknown. Inspect `list_colors` or `get_pattern` before deciding whether to save again.
 
 ## Validation
+
+Run these checks from the repository root. The implementation and integration tests live in `internal/mcpserver`.
 
 ```sh
 GOWORK=off go test ./...

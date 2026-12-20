@@ -65,8 +65,8 @@ jobs:
       - name: Exercise concurrent replay and the frame deadline boundary on Windows
         if: ${{ matrix.os == 'windows-2022' && matrix.go == '1.26.x' }}
         run: |
-          go test -mod=readonly -race -count=50 -timeout=2m ./internal/control \
-            -run '^Test(FrameIntegrationConcurrentReplayAndCrossKindConflict|FrameScheduleDeadlineStopsBeforeFollowingTarget)$'
+          go test -mod=readonly -race -count=50 -timeout=2m -v ./internal/control \
+            -run '^Test(FrameIntegrationConcurrentReplayAndCrossKindConflict|FrameIntegrationDeadlinePreservesQueueAfterVerifiedCleanup|FrameScheduleDeadlineStopsBeforeFollowingTarget)$'
       - name: Vet source
         run: go vet -mod=readonly ./...
       - name: Record development artifact source and checksums

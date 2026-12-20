@@ -683,12 +683,18 @@ func (w *worker) execute(r *record) {
 // Both record kinds share the same cleanup, cancellation and lifetime rules.
 func (w *worker) finishExecution(r *record, runErr error, cancelled bool) {
 	e := w.engine
+	// A host scheduling overrun fails the Job and still requires off + readback.
+	// Keep the handle and queued work only if both cleanup operations succeed.
+	deviceErr := runErr
+	if r.kind == recordFrames && errors.Is(runErr, errFrameDeadlineExceeded) {
+		deviceErr = nil
+	}
 	// A cancellation arriving while native Set was in flight must still clean
 	// up with off, even if the program's normal finish policy is hold.
 	e.mu.Lock()
 	cancelled = cancelled || r.cancelled
-	if runErr != nil {
-		w.state.LastError = runErr.Error()
+	if deviceErr != nil {
+		w.state.LastError = deviceErr.Error()
 		w.connectionLocked("error")
 	}
 	e.mu.Unlock()
@@ -733,17 +739,16 @@ func (w *worker) finishExecution(r *record, runErr error, cancelled bool) {
 		}
 		w.active = nil
 		w.state.ActiveJob = ""
-		failure := runErr
 		if cleanupErr != nil {
-			failure = cleanupErr
+			deviceErr = cleanupErr
 		}
 		// Clearing the active job and marking a failed handle offline must
 		// happen in one critical section so routing never sees it as idle.
-		if failure != nil {
-			w.markOfflineLocked(failure)
+		if deviceErr != nil {
+			w.markOfflineLocked(deviceErr)
 		}
 		e.mu.Unlock()
-		if failure != nil {
+		if deviceErr != nil {
 			w.closeBackend()
 		}
 		return

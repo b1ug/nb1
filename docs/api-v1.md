@@ -216,6 +216,8 @@ The optional Job field `policy` applies to Actions, Sequences, saved Patterns an
 
 For example, if A is playing and B and C are waiting, submitting D with `preempt` gives playback order D, B, C once A finishes its cleanup. A cancelled Job never resumes. An in-flight USB call can delay handover. A cleanup failure marks affected waiting Jobs failed. Use `GET /v1/jobs/{id}` for each outcome. Other serials have independent workers.
 
+A missed host interval deadline fails the current Job and stops further target writes for that Job. The worker requests off and reads the device state. If both operations succeed, the device stays online and the next queued Job can run. A device I/O or cleanup failure still takes the handle offline and fails affected waiting Jobs.
+
 Each device has room for eight waiting Jobs by default, including a waiting preemption. A full queue rejects new waiting Jobs. While a preemption is pending, a second preemption is rejected before it can affect playback. Use a stable ID to retry after a lost response. A matching replay never triggers a second interruption.
 
 ```sh

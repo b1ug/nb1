@@ -2,7 +2,7 @@
 
 [简体中文](playback-policy.zh-CN.md)
 
-**Unreleased.** v0.1.4 rejects the `playback` configuration section. Read [upgrade and rollback](install.md#trying-this-branch-and-rolling-back) before editing an existing profile.
+**Check compatibility.** Run `nb1 playback status` with the current profile before adding a schedule. v0.1.4 rejects the `playback` configuration section. Read [upgrade and rollback](install.md#trying-this-branch-and-rolling-back) before editing an existing profile.
 
 Playback policy decides whether the daemon admits a new light Job. It is shared by HTTP, MCP and daemon-backed CLI submissions, including Actions, Sequences, Patterns and Triggers. Preview, status, cancellation and other management requests remain available while playback is suppressed.
 

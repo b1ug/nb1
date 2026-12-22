@@ -360,6 +360,13 @@ func TestFrameIntegrationSharedCapacityAndRetention(t *testing.T) {
 }
 
 func TestFrameIntegrationHistoryEvictionAndClosedReplay(t *testing.T) {
+	// Let the frame finish on the test clock so host scheduling cannot
+	// expire it before the history and receipt assertions run.
+	synctest.Test(t, checkFrameHistoryEvictionAndClosedReplay)
+}
+
+func checkFrameHistoryEvictionAndClosedReplay(t *testing.T) {
+	t.Helper()
 	e, _, _ := startFrameIntegration(t, Options{MaxHistory: 1})
 	ticket := receiptTicket(e, 20)
 	p := frameIntegrationProgram()

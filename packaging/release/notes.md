@@ -1,23 +1,21 @@
-# nb1 v0.1.4 — Keep the light in rhythm
+# nb1 v0.1.5 — Schedule quiet hours for blink(1)
 
-When several things happen at once, your blink(1) can now keep its place. This release adds per-device queues and explicit preemption, a guarded way to choose a startup look, and a clearer front door to the local daemon.
+You can now choose when the nb1 daemon accepts new light requests. Existing profiles continue to allow playback at all hours.
 
-## Queue a moment, or let the urgent one lead
+## Set a schedule or pause playback
 
-A new Job can wait in that device's queue or preempt its current Job. Each blink(1) has an independent scheduler, so work on one light does not interrupt another. Preemption cleans up the current Job before starting the urgent one, then keeps the waiting Jobs in order. Existing requests still reject a busy light unless they opt in to a policy.
+Use a weekly schedule for regular quiet hours. Each day can have one allowed window, including a window that ends the following morning. Choose the system time zone or a named time zone. The [playback guide](https://github.com/b1ug/nb1/blob/v0.1.5/docs/playback-policy.md) includes an example that keeps new requests quiet from 01:00 to 08:00 every day.
 
-## Choose a startup look
+Run `nb1 playback status` to check the current policy. To pause new requests for one hour, run `nb1 playback override suppress --for 1h`. To return to the schedule early, run `nb1 playback override clear`. Overrides affect every device managed by the daemon and disappear on restart. Unset `NB1_DEVICE` before changing an override.
 
-Use `nb1 device reset SERIAL [off|rainbow|starlight|fireflies]` or the embedded Workbench to stage a built-in startup pattern on a supported MK2. The command validates each persistent row before making one Flash-save request. It refuses busy devices, binds the operation to the selected serial and does not replay an uncertain save automatically. MK3 startup configuration uses a different path and is not covered by this command.
+Quiet hours apply to new requests. Jobs already running or queued can still play, and a held color can stay on. The daemon returns HTTP 423 with `playback_suppressed` for a suppressed request. It creates no Job and does not replay the request later. The embedded Workbench shows the refusal. Four new MCP tools let clients check status, inspect recent decisions, and set or clear an override.
 
-**Flash acknowledgement note:** On macOS, the USB stack can fail to confirm a Flash save even when the device has stored it. In physical MK2/FW204 acceptance, one Rainbow request returned HTTP 502 with an `unconfirmed` result; two independent cold reads matched all 32 rows afterward. The original pattern was restored and also matched two cold reads. nb1 keeps the result marked unconfirmed because the low-level acknowledgement was missing. If you see that result, inspect the device before trying another save.
+## Playback and diagnostics
 
-## A clearer front door
+If the host misses a frame deadline, nb1 fails that Job and stops further frame writes. Waiting Jobs can continue after successful off cleanup and readback. This update also improves daemon and MCP version reporting, rejects incomplete diagnostic responses, and avoids redundant log encoding.
 
-`GET /` now returns a read-only JSON welcome and endpoint directory with build identity, the configured device policy and cached device counts. It does not open USB. `nb1 version --json` and `nb1 doctor --json` also report release identity correctly when built from a source archive.
+## Upgrade and rollback
 
-## Take a look
+Back up the current executable, configuration and pattern library. Use matching versions of the CLI, daemon and MCP server. Stop the old daemon before starting its replacement. Restart the daemon after changing the persistent schedule, then check `nb1 playback status`. The direct `nb1 control --direct run` command checks the persistent policy but cannot see daemon overrides. Legacy commands that open USB directly bypass daemon policy.
 
-Open the embedded Workbench at <http://127.0.0.1:5885/demo/>. Queue and preemption behavior is available through HTTP, CLI and MCP. See the [API guide](https://github.com/b1ug/nb1/blob/v0.1.4/docs/api-v1.md), [device reset guide](https://github.com/b1ug/nb1/blob/v0.1.4/docs/device-native-sequence.md), and [release downloads](https://github.com/b1ug/nb1/releases/tag/v0.1.4).
-
-Physical acceptance covers two MK2/FW204 units. It does not claim MK3, every firmware revision, every operating system's USB acknowledgement behavior, or optical color calibration.
+To roll back to v0.1.4, restore the previous profile before starting the old daemon. v0.1.4 rejects the `playback` configuration section.

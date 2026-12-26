@@ -6,9 +6,9 @@
 
 通过 CLI、本机 HTTP、MCP 或内嵌 Web 控制 blink(1)。高级 Action 在 nb1 内编译为低级 Sequence，并交给同一设备 worker 执行。
 
-[安装 nb1 v0.1.4](docs/install.zh-CN.md) 后，同一个程序提供 CLI、daemon、内嵌工作台和 `nb1 mcp`。Agent Skill 可按需单独下载。使用 Homebrew 时，运行 `brew install b1ug/tap/nb1`，再用 `nb1 version` 核对 [tap](https://github.com/b1ug/homebrew-tap) 安装的实际版本。[双语文档站](https://b1ug.github.io/nb1-guide/zh/)提供使用示例。
+[安装 nb1 v0.1.5](docs/install.zh-CN.md) 后，同一个程序提供 CLI、daemon、内嵌工作台和 `nb1 mcp`。Agent Skill 可按需单独下载。使用 Homebrew 时，运行 `brew install b1ug/tap/nb1`，再用 `nb1 version` 核对 [tap](https://github.com/b1ug/homebrew-tap) 安装的实际版本。[双语文档站](https://b1ug.github.io/nb1-guide/zh/)提供使用示例。
 
-**正式版与开发分支。** v0.1.4 支持按设备排队、抢占，提供 12 个 MCP 工具。当前分支新增[播放时段与临时覆盖](docs/playback-policy.zh-CN.md)，MCP 工具增至 16 个。启用时段控制前，请运行 `nb1 playback status` 检查当前 daemon。修改配置前请先阅读[升级与回退说明](docs/install.zh-CN.md#试用当前分支与回退)。[开发候选](docs/candidate-install.zh-CN.md)有独立的安装步骤。
+**[v0.1.5](https://github.com/b1ug/nb1/releases/tag/v0.1.5) 支持设置静默时段。** 用[每周时段或临时覆盖](docs/playback-policy.zh-CN.md)限制新的灯光请求。旧配置默认全天允许播放。运行 `nb1 playback status` 可查看当前服务的策略。此版本提供 16 个 MCP 工具，其中 4 个用于播放策略。修改配置前请阅读[升级与回退说明](docs/install.zh-CN.md#升级与回退)。[开发候选包](docs/candidate-install.zh-CN.md)有单独的安装说明。
 
 nb1 实现 API v1，源码验证与机器当前安装版本分别记录。同一个可执行文件可以作为 CLI，也可以前台运行 daemon：
 

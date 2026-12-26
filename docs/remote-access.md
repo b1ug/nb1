@@ -5,7 +5,7 @@
 Plug the lamp into the computer running `nb1 server`. An MCP client on a
 second computer can connect to that daemon over HTTPS, select a device by
 serial, and play a saved Pattern or an Action. Both computers see the same
-Jobs and the library on the device host. The [v0.1.4 download](install.md) includes both local stdio and optional remote HTTPS MCP.
+Jobs and the library on the device host. The [v0.1.5 download](install.md) includes both local stdio and optional remote HTTPS MCP.
 
 ## On the computer with the lamp
 
@@ -72,7 +72,7 @@ The server URL and the variable name are the only settings needed here.
 Preview is optional. A lost connection can leave an accepted Job running.
 Reconnect to the same HTTPS `/mcp` URL and query the original Job ID.
 The remote tool result includes that URL in `endpoint`. Use `tools/list` to check the [available tools](../adapters/mcp/README.md#tools).
-v0.1.4 exposes 12 tools. This branch exposes 16, including four for
+v0.1.4 exposes 12 tools. v0.1.5 exposes 16, including four for
 [playback policy](playback-policy.md).
 
 The same listener also serves the device HTTP API at `/v1`. For example,

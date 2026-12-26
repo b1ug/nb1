@@ -6,9 +6,9 @@
 
 Control blink(1) from a CLI, local HTTP, MCP or an embedded Web workbench. High-level Actions compile into low-level Sequences and use the same per-device worker.
 
-[Install nb1 v0.1.4](docs/install.md) to use the CLI, daemon, embedded workbench and `nb1 mcp` from one executable. The Agent Skill is an optional download. For Homebrew, run `brew install b1ug/tap/nb1` and check `nb1 version` for the version installed by the [tap](https://github.com/b1ug/homebrew-tap). See the [bilingual guide](https://b1ug.github.io/nb1-guide/) for examples.
+[Install nb1 v0.1.5](docs/install.md) to use the CLI, daemon, embedded workbench and `nb1 mcp` from one executable. The Agent Skill is an optional download. For Homebrew, run `brew install b1ug/tap/nb1` and check `nb1 version` for the version installed by the [tap](https://github.com/b1ug/homebrew-tap). See the [bilingual guide](https://b1ug.github.io/nb1-guide/) for examples.
 
-**Release and source versions.** v0.1.4 includes per-device queues, preemption and 12 MCP tools. This branch adds [playback schedules and temporary overrides](docs/playback-policy.md), bringing the total to 16 tools. Check the running daemon with `nb1 playback status` before enabling a schedule. See [upgrade and rollback](docs/install.md#trying-this-branch-and-rolling-back) before changing your configuration. [Development candidates](docs/candidate-install.md) have separate installation instructions.
+**Quiet hours in [v0.1.5](https://github.com/b1ug/nb1/releases/tag/v0.1.5).** Use a [weekly schedule or temporary override](docs/playback-policy.md) to limit new light requests. Existing profiles allow playback at all hours. Run `nb1 playback status` to check the daemon. The release includes 16 MCP tools, four of them for playback policy. Read [upgrade and rollback](docs/install.md#upgrade-and-rollback) before changing your profile. [Development candidates](docs/candidate-install.md) have separate installation instructions.
 
 nb1 implements API v1. Source validation and the version installed on a machine are tracked separately. Start an ordinary foreground daemon using the same executable as the CLI:
 

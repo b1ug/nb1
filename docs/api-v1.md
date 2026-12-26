@@ -2,7 +2,7 @@
 
 This page documents the daemon’s sequence-v1 HTTP contract and the matching `nb1 control` operations. `GET /` identifies the running executable and lists its live route profile; `api_version` identifies the wire contract, while `build.version` identifies the binary.
 
-This page follows the source tree. The [v0.1.4 API](https://github.com/b1ug/nb1/blob/v0.1.4/docs/api-v1.md) supports per-device queues and preemption. It lacks the `/v1/playback` routes and rejects the `playback` configuration section. Its welcome response may report `development` or omit routes. See [upgrade and rollback](install.md#trying-this-branch-and-rolling-back).
+The [v0.1.5 API](https://github.com/b1ug/nb1/blob/v0.1.5/docs/api-v1.md) includes playback schedules and temporary overrides. The [v0.1.4 API](https://github.com/b1ug/nb1/blob/v0.1.4/docs/api-v1.md) supports per-device queues and preemption. It lacks the `/v1/playback` routes and rejects the `playback` configuration section. Its welcome response may report `development` or omit routes. See [upgrade and rollback](install.md#upgrade-and-rollback).
 
 The [OpenAPI 3.1 contract](api-v1.openapi.json) describes the current HTTP operations, request and response schemas, constraints and software-fixture examples. The valid saved-color name `resolve` has a concrete PUT operation alongside POST color resolution.
 
@@ -134,7 +134,7 @@ For `control run [SERIAL] FILE` and `control state [SERIAL]`, select the device 
 
 With no selected target, the client reads the daemon's cached configured-device list, sorts it by serial and chooses the first device whose cached `connection` is `"online"`. If none is online, it chooses the first serial so `state` can show its actual status and `run` can report the daemon's submission error. Unknown or missing connection states are not treated as online. An empty list reports an error. With two or more configured devices, a short English notice on stderr identifies the count, selected serial and `--device SERIAL` override; stdout remains the same JSON result. The choice is made once per invocation. A later connection failure, busy device or uncertain submission never triggers a second-device attempt.
 
-This lookup uses the running daemon’s cached device list. Direct execution still requires its own explicit or preferred serial. Use `control run FILE --daemon-default` to delegate routing to the daemon. A positional serial, `--device` or `NB1_DEVICE` still takes precedence. In HTTP and MCP playback requests, omit `serial` to use the daemon’s configured `device`; with no configured default, the sole managed device is selected, while multiple managed devices require a target or trigger binding. `server.default_device_fallback: single_online` is an explicit opt-in when a configured default is unavailable. See the [Trigger routing and default devices](trigger-routing.md) guide for precedence and recovery behavior.
+This lookup uses the running daemon’s cached device list. Direct execution still requires its own explicit or preferred serial. Use `control run FILE --daemon-default` to delegate routing to the daemon. A positional serial, `--device` or `NB1_DEVICE` still takes precedence. For HTTP and MCP playback, an explicit `serial` takes priority. If omitted, the daemon uses the Trigger binding when present, then the configured default. With neither, it selects the sole managed device or returns `target_required` if several are managed. The opt-in `server.default_device_fallback: single_online` applies only when the implicit configured default is unavailable and exactly one managed device is online. The daemon never substitutes another device for an explicit or bound target. See the [Trigger routing and default devices](trigger-routing.md) guide for precedence and recovery behavior.
 
 `control preview FILE` leaves `serial` absent by default, including when the profile has a preferred device. Add `--serial SERIAL` explicitly for the selected device's cached capability check.
 
@@ -227,7 +227,7 @@ nb1 control run 20000001 notice.json --policy queue --id notice-1
 nb1 control emit build.failed --policy preempt --id build-42
 ```
 
-`--policy` is a daemon option. Direct USB execution has no shared Job queue. Omit the field with v0.1.3. The v0.1.4 daemon supports all three busy policies. On this branch, the [playback schedule](playback-policy.md) also applies to new Jobs under every busy policy. An existing queued Job can start after a window closes.
+`--policy` is a daemon option. Direct USB execution has no shared Job queue. Omit the field with v0.1.3. Starting with v0.1.4, the daemon supports all three busy policies. In v0.1.5, the [playback schedule](playback-policy.md) also applies to new Jobs under every busy policy. An existing queued Job can start after a window closes.
 
 ### Preview and Job responses
 

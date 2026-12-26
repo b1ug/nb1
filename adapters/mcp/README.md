@@ -2,7 +2,7 @@
 
 The adapter exposes the nb1 API v1 through the official [Go MCP SDK](https://github.com/modelcontextprotocol/go-sdk), using JSON-RPC over stdio. It connects to a running local nb1 daemon over HTTP. The daemon selects devices, compiles Actions, executes Sequences, and stores local colors and Patterns.
 
-The [v0.1.4 platform archive](https://github.com/b1ug/nb1/releases/tag/v0.1.4) includes MCP in the `nb1` executable. For local stdio, configure the client to launch the executable with `mcp` as its first argument. If upgrading from a v0.1.2 `nb1-mcp` configuration, keep any existing flags after that argument. [Client setup and migration](../../docs/install.md#connect-a-local-mcp-client)
+The [v0.1.5 platform archive](https://github.com/b1ug/nb1/releases/tag/v0.1.5) includes MCP in the `nb1` executable. For local stdio, configure the client to launch the executable with `mcp` as its first argument. If upgrading from a v0.1.2 `nb1-mcp` configuration, keep any existing flags after that argument. [Client setup and migration](../../docs/install.md#connect-a-local-mcp-client)
 
 An agent on another machine can connect directly to the daemon’s HTTPS `/mcp` endpoint with a Bearer token. Both transports expose the same tools for a given build. [Remote setup](../../docs/remote-access.md)
 
@@ -21,7 +21,7 @@ The implementation uses the official `github.com/modelcontextprotocol/go-sdk v1.
 
 ## Tools
 
-v0.1.4 provides 12 tools. This branch adds four [playback policy](../../docs/playback-policy.md) tools for a total of 16. Check `tools/list` on the connected MCP server. For stdio, the four new tools also require a daemon that supports `/v1/playback`.
+v0.1.4 provides 12 tools. v0.1.5 adds four [playback policy](../../docs/playback-policy.md) tools for a total of 16. Check `tools/list` on the connected MCP server. For stdio, the four new tools also require a daemon that supports `/v1/playback`.
 
 | Tool | Arguments | HTTP operation |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ Tool schemas describe the same Action kinds, Sequence timing rules, and color fo
 
 Examples below show the arguments supplied to `tools/call`.
 
-In v0.1.4 and on this branch, `run_light` accepts `"policy":"queue"` to wait in order, or `"policy":"preempt"` to interrupt the current Job on the selected light and run before its existing queue. Omitting the field uses the default busy rejection. After an uncertain submission, query the original Job ID.
+Starting with v0.1.4, `run_light` accepts `"policy":"queue"` to wait in order, or `"policy":"preempt"` to interrupt the current Job on the selected light and run before its existing queue. Omitting the field uses the default busy rejection. After an uncertain submission, query the original Job ID.
 
 Preview is optional. `run_light` validates and submits the expression directly; it does not require a prior `preview_light` call. Use preview when you want to inspect the plan without playback.
 
@@ -92,7 +92,7 @@ Each tool returns matching JSON in `structuredContent` and its text fallback. Th
 
 `run_light` sends one submission. An omitted or empty `id` generates `j_` followed by ten random Crockford Base32 characters before that submission. Callers can supply their own ID before running a task. A lost or malformed acceptance response returns `isError:true`, the original ID and endpoint, and `error.outcome_unknown:true`. Use `get_job` for that same ID on that same endpoint. The adapter performs no submission retry.
 
-On this branch, `423 playback_suppressed` means the daemon declined new playback. It created no Job and will not replay the request. A temporary override affects all daemon clients and expires on restart. If setting or clearing an override returns `error.outcome_unknown: true`, check `get_playback_status` before making another change. Repeating a set restarts its duration.
+In v0.1.5, `423 playback_suppressed` means the daemon declined new playback. It created no Job and will not replay the request. A temporary override affects all daemon clients and expires on restart. If setting or clearing an override returns `error.outcome_unknown: true`, check `get_playback_status` before making another change. Repeating a set restarts its duration.
 
 A definite API rejection preserves its error code and HTTP status. HTTP timeouts and MCP session closure leave accepted daemon Jobs under daemon control. Cancellation is a separate `cancel_job` operation; inspect `get_job` while status is `cancelling`.
 

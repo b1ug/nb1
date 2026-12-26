@@ -1,6 +1,6 @@
 # Expressions and field lookup
 
-Use the running MCP tool schema or installed CLI help first. For exact ranges or more complex input, read the [v0.1.4 API reference](https://github.com/b1ug/nb1/blob/v0.1.4/docs/api-v1.md) or [OpenAPI](https://github.com/b1ug/nb1/blob/v0.1.4/docs/api-v1.openapi.json) for that release. Playback policy requires a newer daemon. Starting with v0.1.3, configure local MCP clients to launch the installed `nb1` executable with `mcp` as its first argument.
+Use the running MCP tool schema or installed CLI help first. For exact ranges or more complex input, read the [v0.1.5 API reference](https://github.com/b1ug/nb1/blob/v0.1.5/docs/api-v1.md) or [OpenAPI](https://github.com/b1ug/nb1/blob/v0.1.5/docs/api-v1.openapi.json) for that release. Playback policy requires a v0.1.5 or newer daemon. Starting with v0.1.3, configure local MCP clients to launch the installed `nb1` executable with `mcp` as its first argument.
 
 ## Action, Sequence and request envelope
 

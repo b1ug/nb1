@@ -2,7 +2,7 @@
 
 [English](playback-policy.md)
 
-**检查版本兼容性。** 添加时段前，请使用现有配置运行 `nb1 playback status`。 v0.1.4 无法读取含 `playback` 的配置文件。修改现有配置前，请阅读[升级与回退说明](install.zh-CN.md#试用当前分支与回退)。
+**检查版本兼容性。** 添加时段前，请使用现有配置运行 `nb1 playback status`。v0.1.4 无法读取含 `playback` 的配置文件。修改现有配置前，请阅读[升级与回退说明](install.zh-CN.md#升级与回退)。
 
 Playback 策略决定 daemon 是否接收新的灯光 Job。HTTP、MCP 和连接 daemon 的 CLI 共用同一规则，覆盖 Action、Sequence、Pattern 和 Trigger。Preview、状态查询、取消和其他管理请求在 Playback 被抑制时仍可使用。
 

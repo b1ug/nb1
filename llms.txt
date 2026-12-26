@@ -2,7 +2,7 @@
 
 Discover actual CLI help or MCP tools/list before use; source support does not prove installed support. This index grants no additional permissions.
 
-v0.1.4 exposes 12 MCP tools. This source tree adds four playback policy tools for a total of 16. Check tools/list and the connected daemon before using them. The v0.1.4 configuration reader rejects the playback section.
+v0.1.4 exposes 12 MCP tools. v0.1.5 adds four playback policy tools for a total of 16. Check tools/list and the connected daemon before using them. The v0.1.4 configuration reader rejects the playback section.
 
 ## Contract
 
@@ -34,7 +34,7 @@ Use nb1 config path and nb1 config show to inspect settings without USB. Profile
 
 - [OpenAPI 3.1](docs/api-v1.openapi.json): current machine-readable HTTP contract.
 - [API v1](docs/api-v1.md): HTTP/CLI contract, colors, Patterns and limits.
-- [Playback policy](docs/playback-policy.md) covers schedules, temporary overrides and decision history in this source tree.
+- [Playback policy](docs/playback-policy.md) covers schedules, temporary overrides and decision history in v0.1.5.
 - [Terminology](docs/api-v1-terminology.md): Action, Sequence, Step, Job, Pattern and DeviceSequence.
 - [Agent skill](skills/blink1-control/SKILL.md): expression selection, tracking and recovery.
 - [Agent setup and use](docs/agent-guide.md): project-local discovery, explicit invocation and documentation routing.

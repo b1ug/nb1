@@ -2,7 +2,7 @@
 
 This page documents the daemon’s sequence-v1 HTTP contract and the matching `nb1 control` operations. `GET /` identifies the running executable and lists its live route profile; `api_version` identifies the wire contract, while `build.version` identifies the binary.
 
-This page follows the source tree. The [v0.1.4 API](https://github.com/b1ug/nb1/blob/v0.1.4/docs/api-v1.md) supports per-device queues and preemption. It lacks the `/v1/playback` routes and rejects the `playback` configuration section. Its welcome response may report `development` or omit routes. See [upgrade and rollback](install.md#trying-this-branch-and-rolling-back).
+The [v0.1.5 API](https://github.com/b1ug/nb1/blob/v0.1.5/docs/api-v1.md) includes playback schedules and temporary overrides. The [v0.1.4 API](https://github.com/b1ug/nb1/blob/v0.1.4/docs/api-v1.md) supports per-device queues and preemption. It lacks the `/v1/playback` routes and rejects the `playback` configuration section. Its welcome response may report `development` or omit routes. See [upgrade and rollback](install.md#upgrade-and-rollback).
 
 The [OpenAPI 3.1 contract](api-v1.openapi.json) describes the current HTTP operations, request and response schemas, constraints and software-fixture examples. The valid saved-color name `resolve` has a concrete PUT operation alongside POST color resolution.
 
@@ -227,7 +227,7 @@ nb1 control run 20000001 notice.json --policy queue --id notice-1
 nb1 control emit build.failed --policy preempt --id build-42
 ```
 
-`--policy` is a daemon option. Direct USB execution has no shared Job queue. Omit the field with v0.1.3. The v0.1.4 daemon supports all three busy policies. On this branch, the [playback schedule](playback-policy.md) also applies to new Jobs under every busy policy. An existing queued Job can start after a window closes.
+`--policy` is a daemon option. Direct USB execution has no shared Job queue. Omit the field with v0.1.3. Starting with v0.1.4, the daemon supports all three busy policies. In v0.1.5, the [playback schedule](playback-policy.md) also applies to new Jobs under every busy policy. An existing queued Job can start after a window closes.
 
 ### Preview and Job responses
 
